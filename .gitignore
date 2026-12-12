@@ -1,0 +1,7 @@
+target/
+nbproject/private/
+.nb-gradle/
+*.log
+.DS_Store
+.idea/
+.vscode/

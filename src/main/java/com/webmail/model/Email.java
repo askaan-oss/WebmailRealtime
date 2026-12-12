@@ -1,0 +1,39 @@
+package com.webmail.model;
+
+import java.sql.Timestamp;
+
+public class Email {
+    private int id;
+    private int senderId;
+    private String senderName;
+    private String senderEmail;
+    private String subject;
+    private String body;
+    private boolean isRead;
+    private boolean isStarred;
+    private boolean isDeleted;
+    private Timestamp sentAt;
+
+    public Email() {}
+
+    public int getId() { return id; }
+    public void setId(int id) { this.id = id; }
+    public int getSenderId() { return senderId; }
+    public void setSenderId(int senderId) { this.senderId = senderId; }
+    public String getSenderName() { return senderName; }
+    public void setSenderName(String senderName) { this.senderName = senderName; }
+    public String getSenderEmail() { return senderEmail; }
+    public void setSenderEmail(String senderEmail) { this.senderEmail = senderEmail; }
+    public String getSubject() { return subject; }
+    public void setSubject(String subject) { this.subject = subject; }
+    public String getBody() { return body; }
+    public void setBody(String body) { this.body = body; }
+    public boolean isRead() { return isRead; }
+    public void setRead(boolean read) { isRead = read; }
+    public boolean isStarred() { return isStarred; }
+    public void setStarred(boolean starred) { isStarred = starred; }
+    public boolean isDeleted() { return isDeleted; }
+    public void setDeleted(boolean deleted) { isDeleted = deleted; }
+    public Timestamp getSentAt() { return sentAt; }
+    public void setSentAt(Timestamp sentAt) { this.sentAt = sentAt; }
+}

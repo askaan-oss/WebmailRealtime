@@ -1,0 +1,45 @@
+Mình đã dựng xong bộ khung (Base Project) chuẩn và đẩy lên GitHub rồi nhé. Hai bạn làm theo đúng 5 bước sau để lấy code về máy và bắt đầu làm phần của mình:
+
+🔗 Link GitHub Repo: <DAN_LINK_GITHUB_VAO_DAY>
+---
+1. TẢI CODE & TẠO NHÁNH LÀM VIỆC RIÊNG (Bắt buộc)
+Mở Git Bash hoặc CMD tại thư mục muốn lưu code và chạy:
+git clone <DAN_LINK_GITHUB_VAO_DAY>
+cd WebmailRealtime
+
+Sau đó tách ngay sang nhánh riêng của từng người (không code trực tiếp trên nhánh main):
+- TV1 (Core & Database): git checkout -b feat/core-db
+- TV2 (API & WebSocket): git checkout -b feat/api-ws
+- TV3 (Frontend UI): git checkout -b feat/frontend-ui
+
+---
+2. MỞ DỰ ÁN & TẢI THƯ VIỆN TRÊN NETBEANS 32
+- Mở NetBeans 32 -> File -> Open Project... -> chọn thư mục WebmailRealtime vừa tải về.
+- Nếu NetBeans báo vàng/đỏ do khác phiên bản JDK (ví dụ máy bạn dùng JDK 25): chuột phải vào project -> Properties -> Build -> Compile -> chọn lại Java Platform là bản JDK trên máy bạn -> OK.
+- Chuột phải vào project WebmailRealtime -> chọn "Build with Dependencies" để Maven tự động tải toàn bộ thư viện (MySQL, Gson, jBCrypt...) cho tới khi hiện chữ xanh BUILD SUCCESS.
+
+---
+3. GẮN APACHE TOMCAT 9.0.x VÀO NETBEANS (Dành cho TV2 & TV3)
+- Giải nén sẵn Apache Tomcat 9.0.x (bản zip).
+- Trên NetBeans, mở tab Services (Ctrl + 5) -> chuột phải Servers -> Add Server -> chọn "Apache Tomcat or TomEE".
+- Trỏ đường dẫn vào thư mục Tomcat vừa giải nén, nhập đại Username: admin / Password: 123 (giữ dấu tích Create user if it does not exist) -> Finish.
+- Chuột phải lại vào project -> Properties -> Run -> chọn Server Tomcat vừa thêm -> OK.
+
+---
+4. TẠO DATABASE MẪU (Dành cho TV1 & TV2)
+- Mở XAMPP, chỉ bật MySQL (tắt Apache của XAMPP để tránh trùng cổng 8080 của Tomcat).
+- Vào http://localhost/phpmyadmin -> mở tab Import (hoặc SQL) -> chạy file "webmail_db.sql" nằm ngay ở thư mục gốc của project để có sẵn 3 bảng và 2 tài khoản test (user1@webmail.com / user2@webmail.com, mật khẩu: 123456).
+
+---
+5. QUY TẮC LÀM VIỆC ĐỂ TRÁNH XUNG ĐỘT CODE (GIT CONFLICT)
+- Mỗi người chỉ tạo và sửa file trong thư mục được chia sẵn (đã có file .gitkeep đánh dấu):
+  + TV1: com.webmail.{model, util, dao, service}
+  + TV2: com.webmail.{controller, notification}
+  + TV3: Web Pages (src/main/webapp/ và assets/{css, js})
+- Không tự ý sửa tên lớp/hàm trong 6 file Model & Interface có sẵn và file pom.xml.
+- Khi làm xong phần việc của mình, đẩy code lên nhánh riêng bằng lệnh:
+  git add .
+  git commit -m "feat: mo ta chuc nang vua lam"
+  git push -u origin <ten-nhanh-cua-ban>
+
+Ai cài bị vướng bước nào thì nhắn lên đây hoặc hỏi trực tiếp trong link NotebookLM phía trên nhé!
