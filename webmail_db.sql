@@ -89,7 +89,7 @@ INSERT INTO group_members (group_id, user_id) VALUES
 
 -- Dữ liệu mẫu email ban đầu
 INSERT INTO emails (sender_id, subject, body) VALUES
-(1, 'Chào mừng đến với WebmailRealtime', 'Xin chào Trần Thị B,\n\nChào mừng bạn tham gia hệ thống WebmailRealtime. Thư mới sẽ được đẩy tức thì qua WebSocket mà không cần tải lại trang!'),
+(1, 'Chào mừng đến với PurrChat', 'Xin chào Trần Thị B,\n\nChào mừng bạn tham gia hệ thống PurrChat. Thư mới sẽ được đẩy tức thì qua WebSocket mà không cần tải lại trang!'),
 (2, 'Xác nhận nhận thông báo Real-time', 'Chào Nguyễn Văn A,\n\nMình đã nhận được thư chào mừng và sẵn sàng kiểm thử tính năng gửi thông báo theo kênh nhóm General.');
 
 INSERT INTO email_recipients (email_id, recipient_id, is_read, is_starred, is_deleted) VALUES

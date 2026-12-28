@@ -116,7 +116,7 @@ public class DatabaseInitializer implements ServletContextListener {
 
                 st.executeUpdate(
                         "INSERT INTO emails (sender_id, subject, body) VALUES "
-                        + "(1, 'Chào mừng đến với WebmailRealtime', 'Xin chào Trần Thị B,\\n\\nHệ thống WebmailRealtime đã sẵn sàng hoạt động thời gian thực qua WebSocket!'), "
+                        + "(1, 'Chào mừng đến với PurrChat', 'Xin chào Trần Thị B,\\n\\nHệ thống PurrChat đã sẵn sàng hoạt động thời gian thực qua WebSocket!'), "
                         + "(2, 'Xác nhận nhận thông báo Real-time', 'Chào Nguyễn Văn A,\\n\\nMình đã nhận được thư chào mừng và sẵn sàng kiểm thử tính năng gửi thông báo theo kênh nhóm General.')");
 
                 st.executeUpdate(
