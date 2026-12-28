@@ -10,6 +10,10 @@
         trash: "Thùng rác"
     };
 
+    const MAX_FILE_SIZE = 25 * 1024 * 1024;  // 25 MB / tệp
+    const MAX_TOTAL_SIZE = 60 * 1024 * 1024; // 60 MB / thư
+    const MAX_FILE_COUNT = 5;
+
     const state = {
         user: null,
         currentFolder: "inbox",
@@ -17,7 +21,8 @@
         selectedEmailId: null,
         searchQuery: "",
         inboxUnreadCount: 0,
-        lastToastEmailId: null
+        lastToastEmailId: null,
+        composeAttachments: []
     };
 
     // DOM Elements
@@ -48,6 +53,7 @@
         detailSenderEmail: document.getElementById("detailSenderEmail"),
         detailSentAt: document.getElementById("detailSentAt"),
         detailBody: document.getElementById("detailBody"),
+        detailAttachments: document.getElementById("detailAttachments"),
         detailReadStatus: document.getElementById("detailReadStatus"),
         detailReplyBtn: document.getElementById("detailReplyBtn"),
         detailStarBtn: document.getElementById("detailStarBtn"),
@@ -60,14 +66,34 @@
         emailSubject: document.getElementById("emailSubject"),
         emailBody: document.getElementById("emailBody"),
         sendEmailBtn: document.getElementById("sendEmailBtn"),
+        attachFileBtn: document.getElementById("attachFileBtn"),
+        attachImageBtn: document.getElementById("attachImageBtn"),
+        attachFileInput: document.getElementById("attachFileInput"),
+        attachImageInput: document.getElementById("attachImageInput"),
+        attachmentSizeSummary: document.getElementById("attachmentSizeSummary"),
+        composeAttachmentPreview: document.getElementById("composeAttachmentPreview"),
+
+        imagePreviewModalEl: document.getElementById("imagePreviewModal"),
+        imagePreviewTitle: document.getElementById("imagePreviewTitle"),
+        imagePreviewImg: document.getElementById("imagePreviewImg"),
+        imagePreviewDownloadBtn: document.getElementById("imagePreviewDownloadBtn"),
 
         groupModalEl: document.getElementById("groupModal"),
+        tabSendGroup: document.getElementById("tab-send-group"),
         groupForm: document.getElementById("groupForm"),
         groupAlert: document.getElementById("groupAlert"),
         groupSelect: document.getElementById("groupSelect"),
         groupSubject: document.getElementById("groupSubject"),
         groupBody: document.getElementById("groupBody"),
         sendGroupBtn: document.getElementById("sendGroupBtn"),
+
+        createGroupForm: document.getElementById("createGroupForm"),
+        createGroupAlert: document.getElementById("createGroupAlert"),
+        newGroupName: document.getElementById("newGroupName"),
+        newGroupDesc: document.getElementById("newGroupDesc"),
+        memberCheckboxList: document.getElementById("memberCheckboxList"),
+        selectAllMembersBtn: document.getElementById("selectAllMembersBtn"),
+        createGroupBtn: document.getElementById("createGroupBtn"),
 
         notificationToastEl: document.getElementById("notificationToast"),
         toastClickTarget: document.getElementById("toastClickTarget"),
@@ -113,6 +139,101 @@
             now.getMonth() + 1 === Number(month) &&
             now.getDate() === Number(day);
         return isToday ? `${hour}:${minute}` : `${day}/${month}`;
+    }
+
+    function formatFileSize(bytes) {
+        if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function clearComposeAttachments() {
+        state.composeAttachments.forEach((item) => {
+            if (item.previewUrl) {
+                URL.revokeObjectURL(item.previewUrl);
+            }
+        });
+        state.composeAttachments = [];
+        dom.attachFileInput.value = "";
+        dom.attachImageInput.value = "";
+        renderComposeAttachments();
+    }
+
+    function addComposeFiles(fileList, isImageMode) {
+        setComposeAlert("", "");
+        const files = Array.from(fileList || []);
+        if (files.length === 0) return;
+
+        let currentTotal = state.composeAttachments.reduce((sum, item) => sum + item.file.size, 0);
+
+        for (const file of files) {
+            if (state.composeAttachments.length >= MAX_FILE_COUNT) {
+                setComposeAlert(`Chỉ được đính kèm tối đa ${MAX_FILE_COUNT} tệp/ảnh mỗi thư.`, "warning");
+                break;
+            }
+            if (file.size <= 0) {
+                setComposeAlert(`Tệp "${file.name}" rỗng và không thể đính kèm.`, "warning");
+                continue;
+            }
+            if (file.size > MAX_FILE_SIZE) {
+                setComposeAlert(`Tệp "${file.name}" (${formatFileSize(file.size)}) vượt quá giới hạn 25 MB.`, "danger");
+                continue;
+            }
+            if (currentTotal + file.size > MAX_TOTAL_SIZE) {
+                setComposeAlert(`Tổng dung lượng đính kèm vượt quá giới hạn 60 MB.`, "danger");
+                break;
+            }
+            const detectedImage = Boolean(file.type && file.type.startsWith("image/"));
+            if (isImageMode && !detectedImage) {
+                setComposeAlert(`"${file.name}" không phải định dạng ảnh hợp lệ.`, "warning");
+                continue;
+            }
+
+            currentTotal += file.size;
+            state.composeAttachments.push({
+                uid: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                file,
+                isImage: isImageMode || detectedImage,
+                previewUrl: (isImageMode || detectedImage) ? URL.createObjectURL(file) : null
+            });
+        }
+
+        renderComposeAttachments();
+    }
+
+    function renderComposeAttachments() {
+        const items = state.composeAttachments;
+        const totalSize = items.reduce((sum, item) => sum + item.file.size, 0);
+
+        if (items.length === 0) {
+            dom.composeAttachmentPreview.classList.add("d-none");
+            dom.composeAttachmentPreview.innerHTML = "";
+            dom.attachmentSizeSummary.textContent = "Tối đa 25 MB/tệp · Tổng 60 MB · Tối đa 5 mục";
+            return;
+        }
+
+        dom.attachmentSizeSummary.textContent = `Đã chọn ${items.length}/${MAX_FILE_COUNT} mục · ${formatFileSize(totalSize)} / 60 MB`;
+        dom.composeAttachmentPreview.classList.remove("d-none");
+
+        dom.composeAttachmentPreview.innerHTML = items.map((item) => {
+            if (item.isImage && item.previewUrl) {
+                return `
+                    <div class="att-thumb-card" title="${escapeHtml(item.file.name)} (${formatFileSize(item.file.size)})">
+                        <img src="${item.previewUrl}" alt="${escapeHtml(item.file.name)}">
+                        <button type="button" class="att-remove-btn" data-remove-att="${item.uid}" title="Gỡ ảnh">&times;</button>
+                        <div class="att-thumb-caption">${escapeHtml(item.file.name)}</div>
+                    </div>
+                `;
+            }
+            return `
+                <div class="att-chip" title="${escapeHtml(item.file.name)}">
+                    <i class="bi bi-file-earmark-text text-primary"></i>
+                    <span class="att-chip-name">${escapeHtml(item.file.name)}</span>
+                    <span class="text-muted x-small flex-shrink-0">(${formatFileSize(item.file.size)})</span>
+                    <button type="button" class="att-remove-btn" data-remove-att="${item.uid}" title="Gỡ tệp">&times;</button>
+                </div>
+            `;
+        }).join("");
     }
 
     function showActionToast(message) {
@@ -224,6 +345,7 @@
         const html = list.map((email) => {
             const isUnread = !email.isRead;
             const isActive = email.id === state.selectedEmailId;
+            const hasAttachments = Array.isArray(email.attachments) && email.attachments.length > 0;
             const previewText = (email.body || "").replace(/\s+/g, " ").trim();
             const classes = [
                 "email-item",
@@ -246,7 +368,10 @@
                                 ${isUnread ? '<span class="unread-dot" title="Chưa đọc"></span>' : ""}
                                 ${escapeHtml(email.senderName || email.senderEmail)}
                             </span>
-                            <span class="email-time">${escapeHtml(formatShortTime(email.sentAt))}</span>
+                            <span class="email-time">
+                                ${hasAttachments ? '<i class="bi bi-paperclip me-1 text-primary" title="Có tệp đính kèm"></i>' : ""}
+                                ${escapeHtml(formatShortTime(email.sentAt))}
+                            </span>
                         </div>
                         <div class="email-subject">${escapeHtml(email.subject || "(Không có tiêu đề)")}</div>
                         <div class="email-preview">${escapeHtml(previewText)}</div>
@@ -275,6 +400,8 @@
         dom.detailSentAt.textContent = email.sentAt || "";
         dom.detailBody.textContent = email.body || "";
 
+        renderDetailAttachments(email.attachments);
+
         dom.detailReadStatus.textContent = email.isRead ? "Đã đọc" : "Chưa đọc";
         if (email.isStarred) {
             dom.detailStarBtn.className = "btn btn-sm btn-warning text-dark";
@@ -283,6 +410,57 @@
             dom.detailStarBtn.className = "btn btn-sm btn-outline-warning";
             dom.detailStarBtn.innerHTML = '<i class="bi bi-star me-1"></i><span>Gắn sao</span>';
         }
+    }
+
+    function renderDetailAttachments(attachments) {
+        const list = Array.isArray(attachments) ? attachments : [];
+        if (list.length === 0) {
+            dom.detailAttachments.classList.add("d-none");
+            dom.detailAttachments.innerHTML = "";
+            return;
+        }
+
+        const images = list.filter((a) => a.isImage);
+        const files = list.filter((a) => !a.isImage);
+
+        let html = `<div class="small fw-semibold text-secondary mb-2"><i class="bi bi-paperclip me-1"></i>Đính kèm (${list.length})</div>`;
+
+        if (images.length > 0) {
+            html += `<div class="detail-image-grid mb-3">` + images.map((img) => {
+                const viewUrl = img.previewUrl || window.WebmailAPI.getAttachmentUrl(img.id, false);
+                const dlUrl = img.previewUrl || window.WebmailAPI.getAttachmentUrl(img.id, true);
+                return `
+                    <div class="detail-image-card">
+                        <img src="${viewUrl}" alt="${escapeHtml(img.fileName)}" data-preview-src="${viewUrl}" data-preview-name="${escapeHtml(img.fileName)}" data-preview-dl="${dlUrl}">
+                        <div class="detail-image-footer">
+                            <span class="text-truncate" title="${escapeHtml(img.fileName)}">${escapeHtml(img.fileName)}</span>
+                            <a href="${dlUrl}" class="text-primary flex-shrink-0" title="Tải ảnh" download="${escapeHtml(img.fileName)}">
+                                <i class="bi bi-download"></i>
+                            </a>
+                        </div>
+                    </div>
+                `;
+            }).join("") + `</div>`;
+        }
+
+        if (files.length > 0) {
+            html += `<div class="detail-file-list">` + files.map((file) => {
+                const dlUrl = file.previewUrl || window.WebmailAPI.getAttachmentUrl(file.id, true);
+                return `
+                    <div class="detail-file-card">
+                        <i class="bi bi-file-earmark-arrow-down fs-4 text-primary flex-shrink-0"></i>
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="small fw-semibold text-truncate" title="${escapeHtml(file.fileName)}">${escapeHtml(file.fileName)}</div>
+                            <div class="x-small text-muted">${formatFileSize(file.fileSize)}</div>
+                        </div>
+                        <a href="${dlUrl}" class="btn btn-sm btn-outline-primary flex-shrink-0" download="${escapeHtml(file.fileName)}">Tải</a>
+                    </div>
+                `;
+            }).join("") + `</div>`;
+        }
+
+        dom.detailAttachments.innerHTML = html;
+        dom.detailAttachments.classList.remove("d-none");
     }
 
     // =========================================================================
@@ -419,10 +597,15 @@
 
         // Chèn ngay lên đầu danh sách nếu đang mở Hộp thư đến
         if (state.currentFolder === "inbox") {
-            const exists = state.emails.some((m) => m.id === incoming.id);
-            if (!exists) {
-                state.emails.unshift(incoming);
-                renderEmailList();
+            if (!window.WebmailAPI.USE_MOCK) {
+                // Tải lại inbox từ server để lấy đủ nội dung & tệp đính kèm của thư mới
+                loadFolder("inbox", true);
+            } else {
+                const exists = state.emails.some((m) => m.id === incoming.id);
+                if (!exists) {
+                    state.emails.unshift(incoming);
+                    renderEmailList();
+                }
             }
         } else {
             updateInboxUnreadBadge(state.inboxUnreadCount + 1);
@@ -531,6 +714,45 @@
             setComposeAlert("", "");
         });
 
+        // Attachment file & image buttons
+        dom.attachFileBtn.addEventListener("click", () => dom.attachFileInput.click());
+        dom.attachImageBtn.addEventListener("click", () => dom.attachImageInput.click());
+
+        dom.attachFileInput.addEventListener("change", (e) => {
+            addComposeFiles(e.target.files, false);
+            dom.attachFileInput.value = "";
+        });
+
+        dom.attachImageInput.addEventListener("change", (e) => {
+            addComposeFiles(e.target.files, true);
+            dom.attachImageInput.value = "";
+        });
+
+        dom.composeAttachmentPreview.addEventListener("click", (e) => {
+            const removeBtn = e.target.closest("[data-remove-att]");
+            if (!removeBtn) return;
+            const uid = removeBtn.dataset.removeAtt;
+            const idx = state.composeAttachments.findIndex((item) => item.uid === uid);
+            if (idx !== -1) {
+                const [removed] = state.composeAttachments.splice(idx, 1);
+                if (removed && removed.previewUrl) {
+                    URL.revokeObjectURL(removed.previewUrl);
+                }
+                renderComposeAttachments();
+            }
+        });
+
+        // Image Lightbox click in reading pane
+        dom.detailAttachments.addEventListener("click", (e) => {
+            const img = e.target.closest("img[data-preview-src]");
+            if (!img) return;
+            dom.imagePreviewTitle.textContent = img.dataset.previewName || "Xem ảnh";
+            dom.imagePreviewImg.src = img.dataset.previewSrc;
+            dom.imagePreviewDownloadBtn.href = img.dataset.previewDl || img.dataset.previewSrc;
+            dom.imagePreviewDownloadBtn.setAttribute("download", img.dataset.previewName || "image");
+            bootstrap.Modal.getOrCreateInstance(dom.imagePreviewModalEl).show();
+        });
+
         // Compose submit
         dom.composeForm.addEventListener("submit", async (e) => {
             e.preventDefault();
@@ -549,10 +771,11 @@
             dom.sendEmailBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Đang gửi...';
 
             try {
-                const res = await window.WebmailAPI.sendEmail(recipientEmail, subject, body);
+                const res = await window.WebmailAPI.sendEmail(recipientEmail, subject, body, state.composeAttachments);
                 if (res && res.status === "success") {
                     bootstrap.Modal.getOrCreateInstance(dom.composeModalEl).hide();
                     dom.composeForm.reset();
+                    clearComposeAttachments();
                     showActionToast(res.message || "Đã gửi thư thành công!");
                     if (state.currentFolder === "sent") {
                         loadFolder("sent", false);
@@ -580,9 +803,56 @@
             }
         });
 
-        // Group Notification Modal (ADMIN)
+        // Group Notification & Creation Modal (ADMIN)
         dom.groupModalEl.addEventListener("show.bs.modal", () => {
             loadGroupsForModal();
+            loadUsersForGroupModal();
+        });
+
+        dom.selectAllMembersBtn.addEventListener("click", () => {
+            const checkboxes = dom.memberCheckboxList.querySelectorAll(".group-member-checkbox");
+            const allChecked = Array.from(checkboxes).every((cb) => cb.checked);
+            checkboxes.forEach((cb) => { cb.checked = !allChecked; });
+            dom.selectAllMembersBtn.textContent = allChecked ? "Chọn tất cả" : "Bỏ chọn tất cả";
+        });
+
+        dom.createGroupForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            setCreateGroupAlert("", "");
+
+            const name = dom.newGroupName.value.trim();
+            const description = dom.newGroupDesc.value.trim();
+            const memberIds = Array.from(dom.memberCheckboxList.querySelectorAll(".group-member-checkbox:checked"))
+                .map((cb) => Number(cb.value));
+
+            if (!name) {
+                setCreateGroupAlert("Vui lòng nhập tên nhóm.", "warning");
+                return;
+            }
+            if (memberIds.length === 0) {
+                setCreateGroupAlert("Vui lòng chọn ít nhất 1 thành viên.", "warning");
+                return;
+            }
+
+            dom.createGroupBtn.disabled = true;
+            dom.createGroupBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Đang tạo...';
+
+            try {
+                const res = await window.WebmailAPI.createGroup(name, description, memberIds);
+                if (res && res.status === "success") {
+                    dom.createGroupForm.reset();
+                    showActionToast(res.message || "Đã tạo nhóm mới thành công!");
+                    await loadGroupsForModal(res.groupId);
+                    bootstrap.Tab.getOrCreateInstance(dom.tabSendGroup).show();
+                } else {
+                    setCreateGroupAlert((res && res.message) || "Tạo nhóm thất bại.", "danger");
+                }
+            } catch (err) {
+                setCreateGroupAlert(err.message || "Không thể tạo nhóm.", "danger");
+            } finally {
+                dom.createGroupBtn.disabled = false;
+                dom.createGroupBtn.innerHTML = '<i class="bi bi-plus-circle me-1"></i>Tạo nhóm';
+            }
         });
 
         dom.groupForm.addEventListener("submit", async (e) => {
@@ -641,7 +911,17 @@
         dom.groupAlert.textContent = message;
     }
 
-    async function loadGroupsForModal() {
+    function setCreateGroupAlert(message, type) {
+        if (!message) {
+            dom.createGroupAlert.className = "alert d-none py-2 px-3 small";
+            dom.createGroupAlert.textContent = "";
+            return;
+        }
+        dom.createGroupAlert.className = `alert alert-${type || "danger"} py-2 px-3 small`;
+        dom.createGroupAlert.textContent = message;
+    }
+
+    async function loadGroupsForModal(preselectGroupId) {
         setGroupAlert("", "");
         dom.groupSelect.innerHTML = '<option value="">Đang tải danh sách nhóm...</option>';
         try {
@@ -654,9 +934,42 @@
                 const count = g.memberCount != null ? ` (${g.memberCount} thành viên)` : "";
                 return `<option value="${g.id}">${escapeHtml(g.name)}${escapeHtml(count)}</option>`;
             }).join("");
+            if (preselectGroupId != null) {
+                dom.groupSelect.value = String(preselectGroupId);
+            }
         } catch (err) {
             dom.groupSelect.innerHTML = '<option value="">Lỗi tải danh sách nhóm</option>';
             setGroupAlert(err.message || "Không thể tải danh sách nhóm.", "danger");
+        }
+    }
+
+    async function loadUsersForGroupModal() {
+        setCreateGroupAlert("", "");
+        dom.memberCheckboxList.innerHTML = '<div class="text-muted small">Đang tải danh sách thành viên...</div>';
+        try {
+            const users = await window.WebmailAPI.getUsers();
+            if (!Array.isArray(users) || users.length === 0) {
+                dom.memberCheckboxList.innerHTML = '<div class="text-muted small">Chưa có người dùng nào.</div>';
+                return;
+            }
+            dom.memberCheckboxList.innerHTML = users.map((u) => {
+                const roleBadge = String(u.role || "").toUpperCase() === "ADMIN"
+                    ? '<span class="badge text-bg-danger ms-1">ADMIN</span>'
+                    : "";
+                return `
+                    <div class="form-check py-1">
+                        <input class="form-check-input group-member-checkbox" type="checkbox" value="${u.id}" id="memberCheck_${u.id}" checked>
+                        <label class="form-check-label small" for="memberCheck_${u.id}">
+                            <span class="fw-medium">${escapeHtml(u.fullName)}</span>
+                            <span class="text-muted">(${escapeHtml(u.email)})</span>
+                            ${roleBadge}
+                        </label>
+                    </div>
+                `;
+            }).join("");
+        } catch (err) {
+            dom.memberCheckboxList.innerHTML = '<div class="text-danger small">Không thể tải danh sách thành viên.</div>';
+            setCreateGroupAlert(err.message || "Không thể tải danh sách thành viên.", "danger");
         }
     }
 

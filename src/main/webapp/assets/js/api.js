@@ -239,9 +239,10 @@
         },
 
         /**
-         * 3. Gửi thư mới: POST /api/send
+         * 3. Gửi thư mới: POST /api/send (hỗ trợ đính kèm tệp & ảnh qua multipart/form-data)
          */
-        async sendEmail(recipientEmail, subject, body) {
+        async sendEmail(recipientEmail, subject, body, attachments) {
+            const items = Array.isArray(attachments) ? attachments : [];
             if (USE_MOCK) {
                 await delay(200);
                 const user = getCurrentSessionUser() || { fullName: "Nguyễn Văn A", email: "user1@webmail.com" };
@@ -256,16 +257,59 @@
                     body,
                     isRead: true,
                     isStarred: false,
-                    sentAt: formatNowTimestamp()
+                    sentAt: formatNowTimestamp(),
+                    attachments: items.map((item, idx) => ({
+                        id: Date.now() + idx,
+                        fileName: item.file.name,
+                        contentType: item.file.type || "application/octet-stream",
+                        fileSize: item.file.size,
+                        isImage: Boolean(item.isImage),
+                        previewUrl: item.previewUrl || null
+                    }))
                 };
                 MOCK_EMAILS.unshift(created);
                 return { status: "success", message: "Đã gửi thư", emailId: created.id };
+            }
+
+            if (items.length > 0) {
+                const formData = new FormData();
+                formData.append("recipientEmail", recipientEmail);
+                formData.append("subject", subject);
+                formData.append("body", body);
+                items.forEach((item) => {
+                    const fieldName = item.isImage ? "images" : "files";
+                    formData.append(fieldName, item.file, item.file.name);
+                });
+
+                const response = await fetch(API_BASE + "/send", {
+                    method: "POST",
+                    credentials: "include",
+                    body: formData
+                });
+                let data = null;
+                try {
+                    data = await response.json();
+                } catch (e) {
+                    data = null;
+                }
+                if (!response.ok) {
+                    if (response.status === 401 && !window.location.pathname.endsWith("login.html")) {
+                        sessionStorage.removeItem("webmail_user");
+                        window.location.href = "login.html";
+                    }
+                    throw new Error((data && data.message) || `Lỗi máy chủ (HTTP ${response.status})`);
+                }
+                return data;
             }
 
             return requestJson("/send", {
                 method: "POST",
                 body: JSON.stringify({ recipientEmail, subject, body })
             });
+        },
+
+        getAttachmentUrl(attachmentId, forceDownload) {
+            return `${API_BASE}/attachment?id=${encodeURIComponent(attachmentId)}${forceDownload ? "&download=1" : ""}`;
         },
 
         /**
@@ -309,6 +353,51 @@
                 return MOCK_GROUPS.map((g) => Object.assign({}, g));
             }
             return requestJson("/groups", { method: "GET" });
+        },
+
+        /**
+         * Lấy danh sách người dùng (chỉ ADMIN): GET /api/users
+         */
+        async getUsers() {
+            if (USE_MOCK) {
+                await delay(100);
+                return MOCK_USERS.map((u) => ({
+                    id: u.id,
+                    fullName: u.fullName,
+                    email: u.email,
+                    role: u.role || "USER"
+                }));
+            }
+            return requestJson("/users", { method: "GET" });
+        },
+
+        /**
+         * Tạo nhóm mới và thêm thành viên (chỉ ADMIN): POST /api/groups
+         */
+        async createGroup(name, description, memberIds) {
+            if (USE_MOCK) {
+                await delay(200);
+                const exists = MOCK_GROUPS.some((g) => g.name.toLowerCase() === name.trim().toLowerCase());
+                if (exists) {
+                    throw new Error(`Tên nhóm '${name.trim()}' đã tồn tại.`);
+                }
+                const newGroup = {
+                    id: MOCK_GROUPS.length + 1,
+                    name: name.trim(),
+                    description: (description || "").trim(),
+                    memberCount: Array.isArray(memberIds) ? memberIds.length : 0
+                };
+                MOCK_GROUPS.push(newGroup);
+                return { status: "success", message: `Đã tạo nhóm '${newGroup.name}' thành công!`, groupId: newGroup.id };
+            }
+            return requestJson("/groups", {
+                method: "POST",
+                body: JSON.stringify({
+                    name: name.trim(),
+                    description: (description || "").trim(),
+                    memberIds: memberIds.map(Number)
+                })
+            });
         },
 
         /**

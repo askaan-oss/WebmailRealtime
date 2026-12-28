@@ -105,4 +105,25 @@ public class UserDAOImpl implements IUserDAO {
         }
         return ids;
     }
+
+    public List<User> findAllUsers() {
+        List<User> users = new ArrayList<>();
+        String sql = "SELECT id, email, full_name, role, created_at FROM users ORDER BY id ASC";
+        try (Connection conn = DBContext.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                User user = new User();
+                user.setId(rs.getInt("id"));
+                user.setEmail(rs.getString("email"));
+                user.setFullName(rs.getString("full_name"));
+                user.setRole(rs.getString("role"));
+                user.setCreatedAt(rs.getTimestamp("created_at"));
+                users.add(user);
+            }
+        } catch (SQLException e) {
+            System.err.println("[UserDAOImpl] findAllUsers error: " + e.getMessage());
+        }
+        return users;
+    }
 }

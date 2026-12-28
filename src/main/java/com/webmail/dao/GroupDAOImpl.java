@@ -6,8 +6,11 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 public class GroupDAOImpl {
 
@@ -53,5 +56,69 @@ public class GroupDAOImpl {
             System.err.println("[GroupDAOImpl] getGroupMemberIds error: " + e.getMessage());
         }
         return memberIds;
+    }
+
+    public int createGroup(String name, String description, int createdBy, List<Integer> memberIds) {
+        String insertGroupSql = "INSERT INTO notification_groups (name, description, created_by) VALUES (?, ?, ?)";
+        String insertMemberSql = "INSERT IGNORE INTO group_members (group_id, user_id) VALUES (?, ?)";
+
+        try (Connection conn = DBContext.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                int groupId = -1;
+                try (PreparedStatement psGroup = conn.prepareStatement(insertGroupSql, Statement.RETURN_GENERATED_KEYS)) {
+                    psGroup.setString(1, name);
+                    psGroup.setString(2, description);
+                    psGroup.setInt(3, createdBy);
+                    psGroup.executeUpdate();
+                    try (ResultSet keys = psGroup.getGeneratedKeys()) {
+                        if (keys.next()) {
+                            groupId = keys.getInt(1);
+                        }
+                    }
+                }
+
+                if (groupId <= 0) {
+                    conn.rollback();
+                    return -1;
+                }
+
+                Set<Integer> uniqueMembers = new LinkedHashSet<>();
+                if (memberIds != null) {
+                    for (Integer id : memberIds) {
+                        if (id != null && id > 0) {
+                            uniqueMembers.add(id);
+                        }
+                    }
+                }
+
+                if (!uniqueMembers.isEmpty()) {
+                    try (PreparedStatement psMember = conn.prepareStatement(insertMemberSql)) {
+                        for (Integer uid : uniqueMembers) {
+                            psMember.setInt(1, groupId);
+                            psMember.setInt(2, uid);
+                            psMember.addBatch();
+                        }
+                        psMember.executeBatch();
+                    }
+                }
+
+                conn.commit();
+                return groupId;
+            } catch (SQLException ex) {
+                conn.rollback();
+                if (ex.getErrorCode() == 1062) {
+                    throw new IllegalArgumentException("Tên nhóm '" + name + "' đã tồn tại.");
+                }
+                throw ex;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (SQLException e) {
+            System.err.println("[GroupDAOImpl] createGroup error: " + e.getMessage());
+            throw new IllegalStateException("Lỗi cơ sở dữ liệu khi tạo nhóm: " + e.getMessage());
+        }
     }
 }

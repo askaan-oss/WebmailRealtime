@@ -1,6 +1,7 @@
 package com.webmail.dao;
 
 import com.webmail.model.Email;
+import com.webmail.model.EmailAttachment;
 import com.webmail.util.DBContext;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -10,8 +11,10 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 public class EmailDAOImpl implements IEmailDAO {
+    private final AttachmentDAOImpl attachmentDAO = new AttachmentDAOImpl();
 
     @Override
     public int saveEmail(int senderId, int recipientId, String subject, String body) {
@@ -134,6 +137,20 @@ public class EmailDAOImpl implements IEmailDAO {
             }
         } catch (SQLException e) {
             System.err.println("[EmailDAOImpl] getEmailsByType error: " + e.getMessage());
+        }
+
+        if (!result.isEmpty()) {
+            List<Integer> emailIds = new ArrayList<>();
+            for (Email em : result) {
+                emailIds.add(em.getId());
+            }
+            Map<Integer, List<EmailAttachment>> attMap = attachmentDAO.findByEmailIds(emailIds);
+            for (Email em : result) {
+                List<EmailAttachment> atts = attMap.get(em.getId());
+                if (atts != null) {
+                    em.setAttachments(atts);
+                }
+            }
         }
 
         return result;

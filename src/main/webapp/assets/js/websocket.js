@@ -20,7 +20,7 @@
         const pathParts = window.location.pathname.split("/").filter(Boolean);
         const contextPath = (pathParts.length > 0 && pathParts[0].toLowerCase() === "webmailrealtime")
             ? "/" + pathParts[0]
-            : "/WebmailRealtime";
+            : "";
         return `${protocol}//${window.location.host}${contextPath}/ws`;
     }
 

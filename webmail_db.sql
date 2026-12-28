@@ -2,6 +2,7 @@ CREATE DATABASE IF NOT EXISTS webmail_db CHARACTER SET utf8mb4 COLLATE utf8mb4_u
 USE webmail_db;
 
 -- Xóa bảng cũ theo thứ tự khóa ngoại (nếu chạy lại script từ đầu)
+DROP TABLE IF EXISTS email_attachments;
 DROP TABLE IF EXISTS group_members;
 DROP TABLE IF EXISTS notification_groups;
 DROP TABLE IF EXISTS email_recipients;
@@ -58,6 +59,19 @@ CREATE TABLE group_members (
     PRIMARY KEY (group_id, user_id),
     FOREIGN KEY (group_id) REFERENCES notification_groups(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- 6. Bảng tệp & ảnh đính kèm của thư (chuẩn 3NF)
+CREATE TABLE email_attachments (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    email_id INT NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    stored_name VARCHAR(255) NOT NULL,
+    content_type VARCHAR(120) NOT NULL,
+    file_size BIGINT NOT NULL,
+    is_image BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (email_id) REFERENCES emails(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- Dữ liệu mẫu tài khoản (mật khẩu mặc định đã xác thực jBCrypt: 123456)

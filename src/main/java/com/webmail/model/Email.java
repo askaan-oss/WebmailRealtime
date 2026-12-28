@@ -1,6 +1,8 @@
 package com.webmail.model;
 
 import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.List;
 
 public class Email {
     private int id;
@@ -13,6 +15,7 @@ public class Email {
     private boolean isStarred;
     private boolean isDeleted;
     private Timestamp sentAt;
+    private List<EmailAttachment> attachments = new ArrayList<>();
 
     public Email() {}
 
@@ -36,4 +39,8 @@ public class Email {
     public void setDeleted(boolean deleted) { isDeleted = deleted; }
     public Timestamp getSentAt() { return sentAt; }
     public void setSentAt(Timestamp sentAt) { this.sentAt = sentAt; }
+    public List<EmailAttachment> getAttachments() { return attachments; }
+    public void setAttachments(List<EmailAttachment> attachments) {
+        this.attachments = (attachments != null) ? attachments : new ArrayList<>();
+    }
 }

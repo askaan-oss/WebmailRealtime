@@ -1,11 +1,14 @@
 package com.webmail.controller;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.webmail.model.NotificationGroup;
 import com.webmail.model.User;
 import com.webmail.service.EmailService;
 import com.webmail.util.JsonUtil;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,7 +18,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 
-@WebServlet(name = "GroupServlet", urlPatterns = {"/api/groups", "/api/send-group"})
+@WebServlet(name = "GroupServlet", urlPatterns = {"/api/groups", "/api/send-group", "/api/users"})
 public class GroupServlet extends HttpServlet {
     private final EmailService emailService = new EmailService();
 
@@ -25,6 +28,26 @@ public class GroupServlet extends HttpServlet {
         User currentUser = (session != null) ? (User) session.getAttribute("user") : null;
         if (currentUser == null) {
             JsonUtil.sendError(resp, HttpServletResponse.SC_UNAUTHORIZED, "Vui lòng đăng nhập.");
+            return;
+        }
+
+        String path = req.getServletPath();
+        if ("/api/users".equals(path)) {
+            if (!"ADMIN".equalsIgnoreCase(currentUser.getRole())) {
+                JsonUtil.sendError(resp, HttpServletResponse.SC_FORBIDDEN, "403 Forbidden: Chỉ tài khoản ADMIN mới được xem danh sách thành viên.");
+                return;
+            }
+            List<User> users = emailService.getAllUsers();
+            List<Map<String, Object>> safeUsers = new ArrayList<>();
+            for (User u : users) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", u.getId());
+                item.put("fullName", u.getFullName());
+                item.put("email", u.getEmail());
+                item.put("role", u.getRole());
+                safeUsers.add(item);
+            }
+            JsonUtil.sendJson(resp, HttpServletResponse.SC_OK, safeUsers);
             return;
         }
 
@@ -43,10 +66,51 @@ public class GroupServlet extends HttpServlet {
 
         // Kiểm tra phân quyền ADMIN theo Đề tài 9
         if (!"ADMIN".equalsIgnoreCase(currentUser.getRole())) {
-            JsonUtil.sendError(resp, HttpServletResponse.SC_FORBIDDEN, "403 Forbidden: Chỉ tài khoản ADMIN mới được gửi thông báo nhóm.");
+            JsonUtil.sendError(resp, HttpServletResponse.SC_FORBIDDEN, "403 Forbidden: Chỉ tài khoản ADMIN mới được thực hiện thao tác nhóm.");
             return;
         }
 
+        String path = req.getServletPath();
+        if ("/api/groups".equals(path)) {
+            handleCreateGroup(req, resp, currentUser);
+            return;
+        }
+
+        handleSendGroup(req, resp, currentUser);
+    }
+
+    private void handleCreateGroup(HttpServletRequest req, HttpServletResponse resp, User currentUser) throws IOException {
+        try {
+            JsonObject payload = JsonUtil.readJsonObject(req);
+            String name = JsonUtil.getString(payload, "name");
+            String description = JsonUtil.getString(payload, "description");
+            List<Integer> memberIds = new ArrayList<>();
+
+            if (payload.has("memberIds") && payload.get("memberIds").isJsonArray()) {
+                JsonArray arr = payload.getAsJsonArray("memberIds");
+                for (JsonElement el : arr) {
+                    if (el != null && !el.isJsonNull()) {
+                        memberIds.add(el.getAsInt());
+                    }
+                }
+            }
+
+            int groupId = emailService.createGroup(currentUser, name, description, memberIds);
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("status", "success");
+            result.put("message", "Đã tạo nhóm '" + name.trim() + "' thành công!");
+            result.put("groupId", groupId);
+            JsonUtil.sendJson(resp, HttpServletResponse.SC_CREATED, result);
+        } catch (SecurityException e) {
+            JsonUtil.sendError(resp, HttpServletResponse.SC_FORBIDDEN, e.getMessage());
+        } catch (IllegalArgumentException e) {
+            JsonUtil.sendError(resp, HttpServletResponse.SC_BAD_REQUEST, e.getMessage());
+        } catch (Exception e) {
+            JsonUtil.sendError(resp, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Lỗi tạo nhóm: " + e.getMessage());
+        }
+    }
+
+    private void handleSendGroup(HttpServletRequest req, HttpServletResponse resp, User currentUser) throws IOException {
         try {
             JsonObject payload = JsonUtil.readJsonObject(req);
             Integer groupId = JsonUtil.getInt(payload, "groupId");

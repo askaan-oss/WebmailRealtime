@@ -161,6 +161,9 @@
                         </div>
 
                         <div id="detailBody" class="detail-body"></div>
+
+                        <!-- Attachments & Inline Images -->
+                        <div id="detailAttachments" class="detail-attachments d-none mt-4 pt-3 border-top"></div>
                     </div>
                 </article>
             </section>
@@ -191,10 +194,29 @@
                             <input type="text" class="form-control" id="emailSubject" name="subject" placeholder="Nhập tiêu đề thư..." required>
                         </div>
 
-                        <div class="mb-0">
+                        <div class="mb-3">
                             <label for="emailBody" class="form-label small fw-medium">Nội dung</label>
-                            <textarea class="form-control" id="emailBody" name="body" rows="7" placeholder="Viết nội dung thư tại đây..." required></textarea>
+                            <textarea class="form-control" id="emailBody" name="body" rows="6" placeholder="Viết nội dung thư tại đây..." required></textarea>
                         </div>
+
+                        <!-- Attachment Toolbar (Files & Images) -->
+                        <div class="attachment-toolbar">
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <input type="file" id="attachFileInput" class="d-none" multiple>
+                                <input type="file" id="attachImageInput" class="d-none" accept="image/jpeg,image/png,image/gif,image/webp" multiple>
+
+                                <button type="button" id="attachFileBtn" class="btn btn-sm btn-outline-secondary">
+                                    <i class="bi bi-paperclip me-1"></i>Thêm tệp
+                                </button>
+                                <button type="button" id="attachImageBtn" class="btn btn-sm btn-outline-primary">
+                                    <i class="bi bi-image me-1"></i>Thêm ảnh
+                                </button>
+                            </div>
+                            <span id="attachmentSizeSummary" class="x-small text-muted">Tối đa 25 MB/tệp · Tổng 60 MB · Tối đa 5 mục</span>
+                        </div>
+
+                        <!-- Selected Attachments Preview -->
+                        <div id="composeAttachmentPreview" class="compose-attachment-preview d-none mt-2"></div>
                     </div>
                     <div class="modal-footer bg-light">
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Hủy</button>
@@ -207,44 +229,117 @@
         </div>
     </div>
 
-    <!-- Group Notification Modal (ADMIN - Đề tài 9) -->
+    <!-- Group Notification & Management Modal (ADMIN - Đề tài 9) -->
     <div class="modal fade" id="groupModal" tabindex="-1" aria-labelledby="groupModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content border-0 shadow-lg">
                 <div class="modal-header bg-danger-subtle">
                     <h5 class="modal-title fs-6 fw-bold text-danger-emphasis" id="groupModalLabel">
-                        <i class="bi bi-megaphone-fill me-2"></i>Gửi thông báo theo kênh / nhóm (ADMIN)
+                        <i class="bi bi-megaphone-fill me-2"></i>Kênh &amp; Nhóm thông báo (ADMIN)
                     </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
                 </div>
-                <form id="groupForm" novalidate>
-                    <div class="modal-body">
-                        <div id="groupAlert" class="alert d-none py-2 px-3 small" role="alert"></div>
+                <div class="modal-body pb-2">
+                    <ul class="nav nav-tabs mb-3" id="groupModalTabs" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active small fw-semibold" id="tab-send-group" data-bs-toggle="tab" data-bs-target="#pane-send-group" type="button" role="tab">
+                                <i class="bi bi-broadcast me-1"></i>Phát thông báo
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link small fw-semibold" id="tab-create-group" data-bs-toggle="tab" data-bs-target="#pane-create-group" type="button" role="tab">
+                                <i class="bi bi-people-fill me-1"></i>Tạo nhóm mới
+                            </button>
+                        </li>
+                    </ul>
 
-                        <div class="mb-3">
-                            <label for="groupSelect" class="form-label small fw-medium">Chọn kênh / nhóm nhận</label>
-                            <select class="form-select" id="groupSelect" name="groupId" required>
-                                <option value="">Đang tải danh sách nhóm...</option>
-                            </select>
+                    <div class="tab-content">
+                        <!-- Tab 1: Phát thông báo nhóm -->
+                        <div class="tab-pane fade show active" id="pane-send-group" role="tabpanel">
+                            <form id="groupForm" novalidate>
+                                <div id="groupAlert" class="alert d-none py-2 px-3 small" role="alert"></div>
+
+                                <div class="mb-3">
+                                    <label for="groupSelect" class="form-label small fw-medium">Chọn kênh / nhóm nhận</label>
+                                    <select class="form-select" id="groupSelect" name="groupId" required>
+                                        <option value="">Đang tải danh sách nhóm...</option>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label for="groupSubject" class="form-label small fw-medium">Tiêu đề thông báo</label>
+                                    <input type="text" class="form-control" id="groupSubject" name="subject" placeholder="Nhập tiêu đề thông báo nhóm..." required>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label for="groupBody" class="form-label small fw-medium">Nội dung</label>
+                                    <textarea class="form-control" id="groupBody" name="body" rows="5" placeholder="Nhập nội dung gửi tới tất cả thành viên trong nhóm..." required></textarea>
+                                </div>
+
+                                <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Hủy</button>
+                                    <button type="submit" id="sendGroupBtn" class="btn btn-sm btn-danger px-4 fw-semibold">
+                                        <i class="bi bi-broadcast me-1"></i>Phát thông báo nhóm
+                                    </button>
+                                </div>
+                            </form>
                         </div>
 
-                        <div class="mb-3">
-                            <label for="groupSubject" class="form-label small fw-medium">Tiêu đề thông báo</label>
-                            <input type="text" class="form-control" id="groupSubject" name="subject" placeholder="Nhập tiêu đề thông báo nhóm..." required>
-                        </div>
+                        <!-- Tab 2: Tạo nhóm mới & Chọn thành viên -->
+                        <div class="tab-pane fade" id="pane-create-group" role="tabpanel">
+                            <form id="createGroupForm" novalidate>
+                                <div id="createGroupAlert" class="alert d-none py-2 px-3 small" role="alert"></div>
 
-                        <div class="mb-0">
-                            <label for="groupBody" class="form-label small fw-medium">Nội dung</label>
-                            <textarea class="form-control" id="groupBody" name="body" rows="6" placeholder="Nhập nội dung gửi tới tất cả thành viên trong nhóm..." required></textarea>
+                                <div class="mb-3">
+                                    <label for="newGroupName" class="form-label small fw-medium">Tên nhóm</label>
+                                    <input type="text" class="form-control" id="newGroupName" placeholder="Ví dụ: Phong_IT, Nhom_Du_An..." required>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label for="newGroupDesc" class="form-label small fw-medium">Mô tả (tùy chọn)</label>
+                                    <input type="text" class="form-control" id="newGroupDesc" placeholder="Kênh thông báo cho bộ phận...">
+                                </div>
+
+                                <div class="mb-3">
+                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                        <label class="form-label small fw-medium mb-0">Chọn thành viên vào nhóm</label>
+                                        <button type="button" id="selectAllMembersBtn" class="btn btn-link btn-sm p-0 text-decoration-none">Chọn tất cả</button>
+                                    </div>
+                                    <div id="memberCheckboxList" class="border rounded p-2 bg-light" style="max-height: 180px; overflow-y: auto;">
+                                        <div class="text-muted small">Đang tải danh sách thành viên...</div>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Hủy</button>
+                                    <button type="submit" id="createGroupBtn" class="btn btn-sm btn-primary px-4 fw-semibold">
+                                        <i class="bi bi-plus-circle me-1"></i>Tạo nhóm
+                                    </button>
+                                </div>
+                            </form>
                         </div>
                     </div>
-                    <div class="modal-footer bg-light">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Hủy</button>
-                        <button type="submit" id="sendGroupBtn" class="btn btn-sm btn-danger px-4 fw-semibold">
-                            <i class="bi bi-broadcast me-1"></i>Phát thông báo nhóm
-                        </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Image Lightbox Modal -->
+    <div class="modal fade" id="imagePreviewModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl">
+            <div class="modal-content bg-dark border-0">
+                <div class="modal-header border-secondary py-2">
+                    <h6 id="imagePreviewTitle" class="modal-title text-white small text-truncate mb-0">Xem ảnh</h6>
+                    <div class="d-flex align-items-center gap-2">
+                        <a id="imagePreviewDownloadBtn" href="#" class="btn btn-sm btn-outline-light" download>
+                            <i class="bi bi-download me-1"></i>Tải xuống
+                        </a>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Đóng"></button>
                     </div>
-                </form>
+                </div>
+                <div class="modal-body text-center p-3">
+                    <img id="imagePreviewImg" src="" alt="Preview" class="img-fluid rounded" style="max-height: 78vh;">
+                </div>
             </div>
         </div>
     </div>

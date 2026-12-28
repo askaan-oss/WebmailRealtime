@@ -1,10 +1,11 @@
 package com.webmail.service;
 
+import com.webmail.dao.AttachmentDAOImpl;
 import com.webmail.dao.EmailDAOImpl;
 import com.webmail.dao.GroupDAOImpl;
-import com.webmail.dao.IUserDAO;
 import com.webmail.dao.UserDAOImpl;
 import com.webmail.model.Email;
+import com.webmail.model.EmailAttachment;
 import com.webmail.model.EmailNotificationDTO;
 import com.webmail.model.NotificationGroup;
 import com.webmail.model.User;
@@ -18,19 +19,21 @@ import java.util.List;
 public class EmailService {
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    private final IUserDAO userDAO;
+    private final UserDAOImpl userDAO;
     private final EmailDAOImpl emailDAO;
     private final GroupDAOImpl groupDAO;
+    private final AttachmentDAOImpl attachmentDAO;
     private final NotificationSender notificationSender;
 
     public EmailService() {
-        this(new UserDAOImpl(), new EmailDAOImpl(), new GroupDAOImpl(), new WebSocketNotificationSender());
+        this(new UserDAOImpl(), new EmailDAOImpl(), new GroupDAOImpl(), new AttachmentDAOImpl(), new WebSocketNotificationSender());
     }
 
-    public EmailService(IUserDAO userDAO, EmailDAOImpl emailDAO, GroupDAOImpl groupDAO, NotificationSender notificationSender) {
+    public EmailService(UserDAOImpl userDAO, EmailDAOImpl emailDAO, GroupDAOImpl groupDAO, AttachmentDAOImpl attachmentDAO, NotificationSender notificationSender) {
         this.userDAO = userDAO;
         this.emailDAO = emailDAO;
         this.groupDAO = groupDAO;
+        this.attachmentDAO = attachmentDAO;
         this.notificationSender = notificationSender;
     }
 
@@ -43,6 +46,10 @@ public class EmailService {
     }
 
     public int sendEmail(User sender, String recipientEmail, String subject, String body) {
+        return sendEmail(sender, recipientEmail, subject, body, null);
+    }
+
+    public int sendEmail(User sender, String recipientEmail, String subject, String body, List<EmailAttachment> attachments) {
         if (sender == null || recipientEmail == null || recipientEmail.isBlank()) {
             throw new IllegalArgumentException("Thiếu thông tin người nhận.");
         }
@@ -56,9 +63,21 @@ public class EmailService {
             throw new IllegalStateException("Không thể lưu thư vào cơ sở dữ liệu.");
         }
 
-        EmailNotificationDTO dto = buildNotification(emailId, sender, subject.trim(), body.trim());
+        if (attachments != null && !attachments.isEmpty()) {
+            attachmentDAO.saveAttachments(emailId, attachments);
+        }
+
+        String previewBody = body.trim();
+        if (attachments != null && !attachments.isEmpty()) {
+            previewBody = "[Đính kèm " + attachments.size() + " tệp] " + previewBody;
+        }
+        EmailNotificationDTO dto = buildNotification(emailId, sender, subject.trim(), previewBody);
         notificationSender.sendNewEmailNotification(recipient.getId(), dto);
         return emailId;
+    }
+
+    public EmailAttachment getAttachmentForUser(int attachmentId, int userId) {
+        return attachmentDAO.findByIdForUser(attachmentId, userId);
     }
 
     public int sendGroupEmail(User sender, int groupId, String subject, String body) {
@@ -93,6 +112,24 @@ public class EmailService {
 
     public List<NotificationGroup> getAllGroups() {
         return groupDAO.getAllGroups();
+    }
+
+    public List<User> getAllUsers() {
+        return userDAO.findAllUsers();
+    }
+
+    public int createGroup(User creator, String name, String description, List<Integer> memberIds) {
+        if (creator == null || !"ADMIN".equalsIgnoreCase(creator.getRole())) {
+            throw new SecurityException("Chỉ tài khoản ADMIN mới có quyền tạo nhóm.");
+        }
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Vui lòng nhập tên nhóm.");
+        }
+        if (memberIds == null || memberIds.isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng chọn ít nhất 1 thành viên cho nhóm.");
+        }
+        String cleanDesc = (description != null) ? description.trim() : "";
+        return groupDAO.createGroup(name.trim(), cleanDesc, creator.getId(), memberIds);
     }
 
     private EmailNotificationDTO buildNotification(int emailId, User sender, String subject, String body) {
