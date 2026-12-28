@@ -40,7 +40,10 @@
                 <div class="user-chip">
                     <div id="currentUserAvatar" class="avatar-circle avatar-sm">U</div>
                     <div class="d-none d-md-block lh-sm">
-                        <div id="currentUserName" class="small fw-semibold">Người dùng</div>
+                        <div class="d-flex align-items-center gap-1">
+                            <span id="currentUserName" class="small fw-semibold">Người dùng</span>
+                            <span id="currentUserRoleBadge" class="badge text-bg-danger x-small d-none">ADMIN</span>
+                        </div>
                         <div id="currentUserEmail" class="x-small text-muted">user@webmail.com</div>
                     </div>
                 </div>
@@ -56,8 +59,12 @@
         <main class="mail-workspace">
             <!-- Column 1: Navigation Sidebar -->
             <aside class="mail-sidebar">
-                <button type="button" id="composeBtn" class="btn btn-primary compose-btn w-100 mb-3 shadow-sm" data-bs-toggle="modal" data-bs-target="#composeModal">
+                <button type="button" id="composeBtn" class="btn btn-primary compose-btn w-100 mb-2 shadow-sm" data-bs-toggle="modal" data-bs-target="#composeModal">
                     <i class="bi bi-pencil-square me-2"></i>Soạn thư
+                </button>
+
+                <button type="button" id="groupBroadcastBtn" class="btn btn-outline-danger btn-sm w-100 mb-3 fw-semibold d-none" data-bs-toggle="modal" data-bs-target="#groupModal">
+                    <i class="bi bi-megaphone-fill me-1"></i>Thông báo nhóm
                 </button>
 
                 <nav class="folder-nav" aria-label="Thư mục email">
@@ -193,6 +200,48 @@
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Hủy</button>
                         <button type="submit" id="sendEmailBtn" class="btn btn-sm btn-primary px-4 fw-semibold">
                             <i class="bi bi-send-fill me-1"></i>Gửi thư
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Group Notification Modal (ADMIN - Đề tài 9) -->
+    <div class="modal fade" id="groupModal" tabindex="-1" aria-labelledby="groupModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header bg-danger-subtle">
+                    <h5 class="modal-title fs-6 fw-bold text-danger-emphasis" id="groupModalLabel">
+                        <i class="bi bi-megaphone-fill me-2"></i>Gửi thông báo theo kênh / nhóm (ADMIN)
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <form id="groupForm" novalidate>
+                    <div class="modal-body">
+                        <div id="groupAlert" class="alert d-none py-2 px-3 small" role="alert"></div>
+
+                        <div class="mb-3">
+                            <label for="groupSelect" class="form-label small fw-medium">Chọn kênh / nhóm nhận</label>
+                            <select class="form-select" id="groupSelect" name="groupId" required>
+                                <option value="">Đang tải danh sách nhóm...</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="groupSubject" class="form-label small fw-medium">Tiêu đề thông báo</label>
+                            <input type="text" class="form-control" id="groupSubject" name="subject" placeholder="Nhập tiêu đề thông báo nhóm..." required>
+                        </div>
+
+                        <div class="mb-0">
+                            <label for="groupBody" class="form-label small fw-medium">Nội dung</label>
+                            <textarea class="form-control" id="groupBody" name="body" rows="6" placeholder="Nhập nội dung gửi tới tất cả thành viên trong nhóm..." required></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="sendGroupBtn" class="btn btn-sm btn-danger px-4 fw-semibold">
+                            <i class="bi bi-broadcast me-1"></i>Phát thông báo nhóm
                         </button>
                     </div>
                 </form>

@@ -9,7 +9,7 @@
     // =========================================================================
     // CẤU HÌNH CHẾ ĐỘ MOCK / REAL API
     // =========================================================================
-    const USE_MOCK = true;
+    const USE_MOCK = false;
 
     /**
      * Tự động xác định đường dẫn context của ứng dụng Web (ví dụ: /WebmailRealtime).
@@ -31,8 +31,12 @@
     // DỮ LIỆU GIẢ (MOCK DATA) PHỤC VỤ TEST ĐỘC LẬP GIAI ĐOẠN 3 & 4
     // =========================================================================
     const MOCK_USERS = [
-        { id: 1, fullName: "Nguyễn Văn A", email: "user1@webmail.com", password: "123456" },
-        { id: 2, fullName: "Trần Thị B", email: "user2@webmail.com", password: "123456" }
+        { id: 1, fullName: "Nguyễn Văn A", email: "user1@webmail.com", password: "123456", role: "ADMIN" },
+        { id: 2, fullName: "Trần Thị B", email: "user2@webmail.com", password: "123456", role: "USER" }
+    ];
+
+    const MOCK_GROUPS = [
+        { id: 1, name: "General", description: "Kênh thông báo chung toàn hệ thống", memberCount: 2 }
     ];
 
     const MOCK_EMAILS = [
@@ -134,6 +138,10 @@
         }
 
         if (!response.ok) {
+            if (response.status === 401 && !window.location.pathname.endsWith("login.html")) {
+                sessionStorage.removeItem("webmail_user");
+                window.location.href = "login.html";
+            }
             const message = (data && data.message) || `Lỗi máy chủ (HTTP ${response.status})`;
             throw new Error(message);
         }
@@ -162,7 +170,7 @@
                 }
                 return {
                     status: "success",
-                    user: { id: found.id, fullName: found.fullName, email: found.email }
+                    user: { id: found.id, fullName: found.fullName, email: found.email, role: found.role || "USER" }
                 };
             }
 
@@ -289,6 +297,48 @@
             return requestJson("/read", {
                 method: "POST",
                 body: JSON.stringify({ emailId, action })
+            });
+        },
+
+        /**
+         * 5. Lấy danh sách kênh/nhóm thông báo: GET /api/groups (Đề tài 9)
+         */
+        async getGroups() {
+            if (USE_MOCK) {
+                await delay(100);
+                return MOCK_GROUPS.map((g) => Object.assign({}, g));
+            }
+            return requestJson("/groups", { method: "GET" });
+        },
+
+        /**
+         * 6. Gửi thông báo theo kênh/nhóm (chỉ ADMIN): POST /api/send-group (Đề tài 9)
+         */
+        async sendGroupEmail(groupId, subject, body) {
+            if (USE_MOCK) {
+                await delay(200);
+                const user = getCurrentSessionUser();
+                if (!user || user.role !== "ADMIN") {
+                    throw new Error("403 Forbidden: Chỉ tài khoản ADMIN mới được gửi thông báo nhóm.");
+                }
+                const group = MOCK_GROUPS.find((g) => g.id === Number(groupId));
+                const created = {
+                    id: ++nextMockId,
+                    folder: "sent",
+                    senderName: `Đến nhóm: ${group ? group.name : "#" + groupId}`,
+                    senderEmail: "group@webmail.com",
+                    subject,
+                    body,
+                    isRead: true,
+                    isStarred: false,
+                    sentAt: formatNowTimestamp()
+                };
+                MOCK_EMAILS.unshift(created);
+                return { status: "success", message: "Đã gửi thông báo đến toàn bộ thành viên nhóm.", emailId: created.id };
+            }
+            return requestJson("/send-group", {
+                method: "POST",
+                body: JSON.stringify({ groupId: Number(groupId), subject, body })
             });
         },
 

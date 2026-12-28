@@ -27,8 +27,10 @@
         wsStatusText: document.getElementById("wsStatusText"),
         currentUserAvatar: document.getElementById("currentUserAvatar"),
         currentUserName: document.getElementById("currentUserName"),
+        currentUserRoleBadge: document.getElementById("currentUserRoleBadge"),
         currentUserEmail: document.getElementById("currentUserEmail"),
         logoutBtn: document.getElementById("logoutBtn"),
+        groupBroadcastBtn: document.getElementById("groupBroadcastBtn"),
         modeIndicator: document.getElementById("modeIndicator"),
 
         folderBtns: document.querySelectorAll(".folder-btn"),
@@ -58,6 +60,14 @@
         emailSubject: document.getElementById("emailSubject"),
         emailBody: document.getElementById("emailBody"),
         sendEmailBtn: document.getElementById("sendEmailBtn"),
+
+        groupModalEl: document.getElementById("groupModal"),
+        groupForm: document.getElementById("groupForm"),
+        groupAlert: document.getElementById("groupAlert"),
+        groupSelect: document.getElementById("groupSelect"),
+        groupSubject: document.getElementById("groupSubject"),
+        groupBody: document.getElementById("groupBody"),
+        sendGroupBtn: document.getElementById("sendGroupBtn"),
 
         notificationToastEl: document.getElementById("notificationToast"),
         toastClickTarget: document.getElementById("toastClickTarget"),
@@ -167,6 +177,10 @@
         dom.currentUserName.textContent = name;
         dom.currentUserEmail.textContent = state.user.email || "";
         dom.currentUserAvatar.textContent = getInitials(name);
+
+        const isAdmin = String(state.user.role || "").toUpperCase() === "ADMIN";
+        dom.currentUserRoleBadge.classList.toggle("d-none", !isAdmin);
+        dom.groupBroadcastBtn.classList.toggle("d-none", !isAdmin);
 
         if (window.WebmailAPI.USE_MOCK) {
             dom.modeIndicator.innerHTML = '<i class="bi bi-cpu text-primary"></i><span>Chế độ: Mock Data</span>';
@@ -566,6 +580,47 @@
             }
         });
 
+        // Group Notification Modal (ADMIN)
+        dom.groupModalEl.addEventListener("show.bs.modal", () => {
+            loadGroupsForModal();
+        });
+
+        dom.groupForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            setGroupAlert("", "");
+
+            const groupId = dom.groupSelect.value;
+            const subject = dom.groupSubject.value.trim();
+            const body = dom.groupBody.value.trim();
+
+            if (!groupId || !subject || !body) {
+                setGroupAlert("Vui lòng chọn nhóm, nhập tiêu đề và nội dung.", "warning");
+                return;
+            }
+
+            dom.sendGroupBtn.disabled = true;
+            dom.sendGroupBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Đang gửi...';
+
+            try {
+                const res = await window.WebmailAPI.sendGroupEmail(groupId, subject, body);
+                if (res && res.status === "success") {
+                    bootstrap.Modal.getOrCreateInstance(dom.groupModalEl).hide();
+                    dom.groupForm.reset();
+                    showActionToast(res.message || "Đã gửi thông báo nhóm thành công!");
+                    if (state.currentFolder === "sent") {
+                        loadFolder("sent", false);
+                    }
+                } else {
+                    setGroupAlert((res && res.message) || "Gửi thông báo nhóm thất bại.", "danger");
+                }
+            } catch (err) {
+                setGroupAlert(err.message || "Không thể gửi thông báo nhóm.", "danger");
+            } finally {
+                dom.sendGroupBtn.disabled = false;
+                dom.sendGroupBtn.innerHTML = '<i class="bi bi-broadcast me-1"></i>Phát thông báo nhóm';
+            }
+        });
+
         // Logout
         dom.logoutBtn.addEventListener("click", async () => {
             if (wsClient) {
@@ -574,6 +629,35 @@
             await window.WebmailAPI.logout();
             window.location.href = "login.html";
         });
+    }
+
+    function setGroupAlert(message, type) {
+        if (!message) {
+            dom.groupAlert.className = "alert d-none py-2 px-3 small";
+            dom.groupAlert.textContent = "";
+            return;
+        }
+        dom.groupAlert.className = `alert alert-${type || "danger"} py-2 px-3 small`;
+        dom.groupAlert.textContent = message;
+    }
+
+    async function loadGroupsForModal() {
+        setGroupAlert("", "");
+        dom.groupSelect.innerHTML = '<option value="">Đang tải danh sách nhóm...</option>';
+        try {
+            const groups = await window.WebmailAPI.getGroups();
+            if (!Array.isArray(groups) || groups.length === 0) {
+                dom.groupSelect.innerHTML = '<option value="">Chưa có nhóm thông báo nào</option>';
+                return;
+            }
+            dom.groupSelect.innerHTML = groups.map((g) => {
+                const count = g.memberCount != null ? ` (${g.memberCount} thành viên)` : "";
+                return `<option value="${g.id}">${escapeHtml(g.name)}${escapeHtml(count)}</option>`;
+            }).join("");
+        } catch (err) {
+            dom.groupSelect.innerHTML = '<option value="">Lỗi tải danh sách nhóm</option>';
+            setGroupAlert(err.message || "Không thể tải danh sách nhóm.", "danger");
+        }
     }
 
     // =========================================================================

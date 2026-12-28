@@ -1,14 +1,24 @@
 CREATE DATABASE IF NOT EXISTS webmail_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE webmail_db;
 
+-- Xóa bảng cũ theo thứ tự khóa ngoại (nếu chạy lại script từ đầu)
+DROP TABLE IF EXISTS group_members;
+DROP TABLE IF EXISTS notification_groups;
+DROP TABLE IF EXISTS email_recipients;
+DROP TABLE IF EXISTS emails;
+DROP TABLE IF EXISTS users;
+
+-- 1. Bảng người dùng (có phân quyền USER / ADMIN theo Đề tài 9)
 CREATE TABLE users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     email VARCHAR(100) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
     full_name VARCHAR(100) NOT NULL,
+    role ENUM('USER', 'ADMIN') NOT NULL DEFAULT 'USER',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
+-- 2. Bảng nội dung thư
 CREATE TABLE emails (
     id INT AUTO_INCREMENT PRIMARY KEY,
     sender_id INT NOT NULL,
@@ -18,6 +28,7 @@ CREATE TABLE emails (
     FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- 3. Bảng người nhận thư (chuẩn 3NF: tách riêng trạng thái đọc/sao/xóa cho từng người nhận)
 CREATE TABLE email_recipients (
     id INT AUTO_INCREMENT PRIMARY KEY,
     email_id INT NOT NULL,
@@ -29,6 +40,44 @@ CREATE TABLE email_recipients (
     FOREIGN KEY (recipient_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-INSERT INTO users (email, password_hash, full_name) VALUES
-('user1@webmail.com', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Nguyễn Văn A'),
-('user2@webmail.com', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Trần Thị B');
+-- 4. Bảng kênh / nhóm thông báo (Đề tài 9)
+CREATE TABLE notification_groups (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    description VARCHAR(255),
+    created_by INT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- 5. Bảng trung gian liên kết người dùng - nhóm (quan hệ N-N, đạt chuẩn 3NF)
+CREATE TABLE group_members (
+    group_id INT NOT NULL,
+    user_id INT NOT NULL,
+    joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (group_id, user_id),
+    FOREIGN KEY (group_id) REFERENCES notification_groups(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Dữ liệu mẫu tài khoản (mật khẩu mặc định đã xác thực jBCrypt: 123456)
+INSERT INTO users (email, password_hash, full_name, role) VALUES
+('user1@webmail.com', '$2a$10$pxSew7WYctE/SEjjKZuUpO1kWZC88uYeRjfWpQbH2epk3u3gKuqES', 'Nguyễn Văn A', 'ADMIN'),
+('user2@webmail.com', '$2a$10$pxSew7WYctE/SEjjKZuUpO1kWZC88uYeRjfWpQbH2epk3u3gKuqES', 'Trần Thị B', 'USER');
+
+-- Dữ liệu mẫu kênh nhóm thông báo
+INSERT INTO notification_groups (name, description, created_by) VALUES
+('General', 'Kênh thông báo chung toàn hệ thống', 1);
+
+INSERT INTO group_members (group_id, user_id) VALUES
+(1, 1),
+(1, 2);
+
+-- Dữ liệu mẫu email ban đầu
+INSERT INTO emails (sender_id, subject, body) VALUES
+(1, 'Chào mừng đến với WebmailRealtime', 'Xin chào Trần Thị B,\n\nChào mừng bạn tham gia hệ thống WebmailRealtime. Thư mới sẽ được đẩy tức thì qua WebSocket mà không cần tải lại trang!'),
+(2, 'Xác nhận nhận thông báo Real-time', 'Chào Nguyễn Văn A,\n\nMình đã nhận được thư chào mừng và sẵn sàng kiểm thử tính năng gửi thông báo theo kênh nhóm General.');
+
+INSERT INTO email_recipients (email_id, recipient_id, is_read, is_starred, is_deleted) VALUES
+(1, 2, FALSE, TRUE, FALSE),
+(2, 1, FALSE, FALSE, FALSE);
