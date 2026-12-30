@@ -54,6 +54,7 @@ public class SendEmailServlet extends HttpServlet {
             String recipientEmail = JsonUtil.getString(payload, "recipientEmail");
             String subject = JsonUtil.getString(payload, "subject");
             String body = JsonUtil.getString(payload, "body");
+            Integer parentId = JsonUtil.getInt(payload, "parentId");
 
             if (recipientEmail == null || recipientEmail.isBlank()
                     || subject == null || subject.isBlank()
@@ -62,7 +63,7 @@ public class SendEmailServlet extends HttpServlet {
                 return;
             }
 
-            int emailId = emailService.sendEmail(currentUser, recipientEmail, subject, body, null);
+            int emailId = emailService.sendEmail(currentUser, recipientEmail, subject, body, null, parentId);
             sendSuccessResponse(resp, emailId, 0);
         } catch (IllegalArgumentException e) {
             JsonUtil.sendError(resp, HttpServletResponse.SC_BAD_REQUEST, e.getMessage());
@@ -77,6 +78,14 @@ public class SendEmailServlet extends HttpServlet {
             String recipientEmail = readPartText(req, "recipientEmail");
             String subject = readPartText(req, "subject");
             String body = readPartText(req, "body");
+            String parentIdRaw = readPartText(req, "parentId");
+            Integer parentId = null;
+            if (parentIdRaw != null && !parentIdRaw.isBlank()) {
+                try {
+                    parentId = Integer.parseInt(parentIdRaw.trim());
+                } catch (NumberFormatException ignored) {
+                }
+            }
 
             if (recipientEmail == null || recipientEmail.isBlank()
                     || subject == null || subject.isBlank()
@@ -113,7 +122,7 @@ public class SendEmailServlet extends HttpServlet {
                 }
             }
 
-            int emailId = emailService.sendEmail(currentUser, recipientEmail, subject, body, savedAttachments);
+            int emailId = emailService.sendEmail(currentUser, recipientEmail, subject, body, savedAttachments, parentId);
             sendSuccessResponse(resp, emailId, savedAttachments.size());
         } catch (IllegalStateException e) {
             // Tomcat ném IllegalStateException khi vượt @MultipartConfig maxFileSize / maxRequestSize

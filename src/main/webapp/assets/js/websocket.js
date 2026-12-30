@@ -29,6 +29,8 @@
             const opts = options || {};
             this.url = opts.url || resolveWebSocketUrl();
             this.onNewEmail = typeof opts.onNewEmail === "function" ? opts.onNewEmail : function () {};
+            this.onGroupMessage = typeof opts.onGroupMessage === "function" ? opts.onGroupMessage : function () {};
+            this.onGroupTyping = typeof opts.onGroupTyping === "function" ? opts.onGroupTyping : function () {};
             this.onStatusChange = typeof opts.onStatusChange === "function" ? opts.onStatusChange : function () {};
 
             this.socket = null;
@@ -97,6 +99,16 @@
             this.onStatusChange("disconnected");
         }
 
+        sendTyping(groupId) {
+            if (this.socket && this.socket.readyState === WebSocket.OPEN && groupId != null) {
+                try {
+                    this.socket.send(JSON.stringify({ type: "TYPING", groupId: Number(groupId) }));
+                } catch (err) {
+                    // ignore
+                }
+            }
+        }
+
         _handleMessage(rawData) {
             if (!rawData) return;
             if (rawData === "PONG" || rawData === "pong") {
@@ -117,6 +129,10 @@
 
             if (payload && payload.type === "NEW_EMAIL") {
                 this.onNewEmail(payload);
+            } else if (payload && payload.type === "GROUP_MESSAGE") {
+                this.onGroupMessage(payload);
+            } else if (payload && payload.type === "GROUP_TYPING") {
+                this.onGroupTyping(payload);
             }
         }
 

@@ -7,14 +7,21 @@ import com.webmail.dao.UserDAOImpl;
 import com.webmail.model.Email;
 import com.webmail.model.EmailAttachment;
 import com.webmail.model.EmailNotificationDTO;
+import com.webmail.model.GroupMessage;
 import com.webmail.model.NotificationGroup;
 import com.webmail.model.User;
 import com.webmail.notification.NotificationSender;
 import com.webmail.notification.WebSocketNotificationSender;
+import com.webmail.notification.WebSocketSessionManager;
+import com.webmail.util.JsonUtil;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public class EmailService {
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -41,24 +48,52 @@ public class EmailService {
         return emailDAO.getEmailsByType(userId, type);
     }
 
+    public List<Email> getThreadEmails(int emailId, int userId) {
+        return emailDAO.getThreadEmails(emailId, userId);
+    }
+
     public boolean updateEmailStatus(int emailId, int userId, String action) {
         return emailDAO.updateEmailStatus(emailId, userId, action);
     }
 
     public int sendEmail(User sender, String recipientEmail, String subject, String body) {
-        return sendEmail(sender, recipientEmail, subject, body, null);
+        return sendEmail(sender, recipientEmail, subject, body, null, null);
     }
 
     public int sendEmail(User sender, String recipientEmail, String subject, String body, List<EmailAttachment> attachments) {
-        if (sender == null || recipientEmail == null || recipientEmail.isBlank()) {
+        return sendEmail(sender, recipientEmail, subject, body, attachments, null);
+    }
+
+    public int sendEmail(User sender, String recipientEmailRaw, String subject, String body, List<EmailAttachment> attachments, Integer parentId) {
+        if (sender == null || recipientEmailRaw == null || recipientEmailRaw.isBlank()) {
             throw new IllegalArgumentException("Thiếu thông tin người nhận.");
         }
-        User recipient = userDAO.findByEmail(recipientEmail.trim());
-        if (recipient == null) {
-            throw new IllegalArgumentException("Không tìm thấy người nhận với email: " + recipientEmail);
+
+        // Hỗ trợ gửi nhiều người nhận cùng lúc phân tách bằng dấu phẩy hoặc chấm phẩy
+        String[] parts = recipientEmailRaw.split("[,;]+");
+        Set<Integer> recipientIdSet = new LinkedHashSet<>();
+        List<String> notFound = new ArrayList<>();
+
+        for (String raw : parts) {
+            String email = raw.trim();
+            if (email.isEmpty()) continue;
+            User recipient = userDAO.findByEmail(email);
+            if (recipient == null) {
+                notFound.add(email);
+            } else {
+                recipientIdSet.add(recipient.getId());
+            }
         }
 
-        int emailId = emailDAO.saveEmail(sender.getId(), recipient.getId(), subject.trim(), body.trim());
+        if (!notFound.isEmpty()) {
+            throw new IllegalArgumentException("Không tìm thấy người nhận với email: " + String.join(", ", notFound));
+        }
+        if (recipientIdSet.isEmpty()) {
+            throw new IllegalArgumentException("Vui lòng nhập ít nhất 1 địa chỉ email người nhận hợp lệ.");
+        }
+
+        List<Integer> recipientIds = new ArrayList<>(recipientIdSet);
+        int emailId = emailDAO.saveGroupEmail(sender.getId(), recipientIds, subject.trim(), body.trim(), parentId);
         if (emailId <= 0) {
             throw new IllegalStateException("Không thể lưu thư vào cơ sở dữ liệu.");
         }
@@ -72,7 +107,7 @@ public class EmailService {
             previewBody = "[Đính kèm " + attachments.size() + " tệp] " + previewBody;
         }
         EmailNotificationDTO dto = buildNotification(emailId, sender, subject.trim(), previewBody);
-        notificationSender.sendNewEmailNotification(recipient.getId(), dto);
+        notificationSender.sendToGroup(recipientIds, dto);
         return emailId;
     }
 
@@ -100,7 +135,7 @@ public class EmailService {
             targetIds = memberIds;
         }
 
-        int emailId = emailDAO.saveGroupEmail(sender.getId(), targetIds, subject.trim(), body.trim());
+        int emailId = emailDAO.saveGroupEmail(sender.getId(), targetIds, subject.trim(), body.trim(), null);
         if (emailId <= 0) {
             throw new IllegalStateException("Không thể lưu thông báo nhóm vào cơ sở dữ liệu.");
         }
@@ -114,22 +149,89 @@ public class EmailService {
         return groupDAO.getAllGroups();
     }
 
+    public List<NotificationGroup> getGroupsForUser(User user) {
+        if (user == null) return new ArrayList<>();
+        if ("ADMIN".equalsIgnoreCase(user.getRole())) {
+            return groupDAO.getAllGroups();
+        }
+        return groupDAO.getGroupsForUser(user.getId());
+    }
+
     public List<User> getAllUsers() {
         return userDAO.findAllUsers();
     }
 
     public int createGroup(User creator, String name, String description, List<Integer> memberIds) {
-        if (creator == null || !"ADMIN".equalsIgnoreCase(creator.getRole())) {
-            throw new SecurityException("Chỉ tài khoản ADMIN mới có quyền tạo nhóm.");
+        if (creator == null) {
+            throw new SecurityException("Vui lòng đăng nhập để tạo nhóm.");
         }
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Vui lòng nhập tên nhóm.");
         }
-        if (memberIds == null || memberIds.isEmpty()) {
-            throw new IllegalArgumentException("Vui lòng chọn ít nhất 1 thành viên cho nhóm.");
+        List<Integer> members = new ArrayList<>();
+        members.add(creator.getId());
+        if (memberIds != null) {
+            for (Integer id : memberIds) {
+                if (id != null && id > 0 && !members.contains(id)) {
+                    members.add(id);
+                }
+            }
         }
         String cleanDesc = (description != null) ? description.trim() : "";
-        return groupDAO.createGroup(name.trim(), cleanDesc, creator.getId(), memberIds);
+        return groupDAO.createGroup(name.trim(), cleanDesc, creator.getId(), members);
+    }
+
+    public List<GroupMessage> getGroupMessages(int groupId, User user) {
+        if (user == null) {
+            throw new SecurityException("Vui lòng đăng nhập.");
+        }
+        if (!"ADMIN".equalsIgnoreCase(user.getRole()) && !groupDAO.isMember(groupId, user.getId())) {
+            throw new SecurityException("Bạn không phải thành viên của nhóm này.");
+        }
+        return groupDAO.getGroupMessages(groupId, 100);
+    }
+
+    public GroupMessage sendGroupChatMessage(User sender, int groupId, String content, EmailAttachment attachment) {
+        if (sender == null) {
+            throw new SecurityException("Vui lòng đăng nhập.");
+        }
+        if (!groupDAO.isMember(groupId, sender.getId())) {
+            throw new SecurityException("Bạn không phải thành viên của nhóm này.");
+        }
+        String cleanContent = (content != null) ? content.trim() : "";
+        if (cleanContent.isEmpty() && attachment == null) {
+            throw new IllegalArgumentException("Vui lòng nhập nội dung tin nhắn hoặc chọn tệp đính kèm.");
+        }
+
+        GroupMessage msg = new GroupMessage();
+        msg.setGroupId(groupId);
+        msg.setSenderId(sender.getId());
+        msg.setSenderName(sender.getFullName());
+        msg.setSenderEmail(sender.getEmail());
+        msg.setContent(cleanContent);
+        if (attachment != null) {
+            msg.setAttachmentName(attachment.getFileName());
+            msg.setStoredName(attachment.getStoredName());
+            msg.setContentType(attachment.getContentType());
+            msg.setFileSize(attachment.getFileSize());
+            msg.setImage(attachment.isImage());
+        }
+
+        GroupMessage saved = groupDAO.saveGroupMessage(msg);
+
+        // Đẩy tin nhắn chat nhóm real-time qua WebSocket tới tất cả thành viên online
+        List<Integer> memberIds = groupDAO.getGroupMemberIds(groupId);
+        Map<String, Object> wsPayload = new LinkedHashMap<>();
+        wsPayload.put("type", "GROUP_MESSAGE");
+        wsPayload.put("groupId", groupId);
+        wsPayload.put("message", saved);
+        WebSocketSessionManager.getInstance().sendToUsers(memberIds, JsonUtil.toJson(wsPayload));
+
+        return saved;
+    }
+
+    public GroupMessage getGroupAttachmentForUser(int messageId, int userId) {
+        return groupDAO.findGroupMessageByIdForUser(messageId, userId);
     }
 
     private EmailNotificationDTO buildNotification(int emailId, User sender, String subject, String body) {

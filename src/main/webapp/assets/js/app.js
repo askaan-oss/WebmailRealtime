@@ -1,5 +1,6 @@
 /**
- * app.js — Điều khiển DOM, danh sách thư, khung đọc chi tiết và Popup Toast Real-time
+ * app.js — Điều khiển DOM, Chuỗi hội thoại (Thread), Trả lời nhanh,
+ * Group Chat 2 chiều Real-time và Popup Toast cho PurrChat (WebmailRealtime)
  */
 (function (global) {
     "use strict";
@@ -16,17 +17,36 @@
 
     const state = {
         user: null,
+        viewMode: "mail", // "mail" | "chat"
         currentFolder: "inbox",
         emails: [],
         selectedEmailId: null,
+        currentThread: [],
         searchQuery: "",
         inboxUnreadCount: 0,
         lastToastEmailId: null,
-        composeAttachments: []
+        lastToastGroupId: null,
+
+        composeAttachments: [],
+        quickReplyAttachments: [],
+
+        contacts: [],
+        groups: [],
+        activeGroupId: null,
+        groupMessages: [],
+        groupUnreadCounts: {},
+        chatPendingFile: null,
+        lastTypingSentAt: 0,
+        typingClearTimer: null
     };
 
     // DOM Elements
     const dom = {
+        mailWorkspace: document.getElementById("mailWorkspace"),
+        mailListPane: document.getElementById("mailListPane"),
+        mailDetailPane: document.getElementById("mailDetailPane"),
+        groupChatPane: document.getElementById("groupChatPane"),
+
         searchInput: document.getElementById("searchInput"),
         wsStatusBadge: document.getElementById("wsStatusBadge"),
         wsStatusText: document.getElementById("wsStatusText"),
@@ -38,8 +58,9 @@
         groupBroadcastBtn: document.getElementById("groupBroadcastBtn"),
         modeIndicator: document.getElementById("modeIndicator"),
 
-        folderBtns: document.querySelectorAll(".folder-btn"),
+        folderBtns: document.querySelectorAll(".folder-btn[data-folder]"),
         inboxUnreadBadge: document.getElementById("inboxUnreadBadge"),
+        sidebarGroupList: document.getElementById("sidebarGroupList"),
         folderTitle: document.getElementById("folderTitle"),
         folderCount: document.getElementById("folderCount"),
         refreshBtn: document.getElementById("refreshBtn"),
@@ -47,22 +68,41 @@
 
         detailEmptyState: document.getElementById("detailEmptyState"),
         detailContent: document.getElementById("detailContent"),
+        detailScrollArea: document.getElementById("detailScrollArea"),
         detailSubject: document.getElementById("detailSubject"),
-        detailAvatar: document.getElementById("detailAvatar"),
-        detailSenderName: document.getElementById("detailSenderName"),
-        detailSenderEmail: document.getElementById("detailSenderEmail"),
-        detailSentAt: document.getElementById("detailSentAt"),
-        detailBody: document.getElementById("detailBody"),
-        detailAttachments: document.getElementById("detailAttachments"),
+        detailThreadList: document.getElementById("detailThreadList"),
+        detailThreadBadge: document.getElementById("detailThreadBadge"),
         detailReadStatus: document.getElementById("detailReadStatus"),
         detailReplyBtn: document.getElementById("detailReplyBtn"),
         detailStarBtn: document.getElementById("detailStarBtn"),
         detailDeleteBtn: document.getElementById("detailDeleteBtn"),
 
+        quickReplyForm: document.getElementById("quickReplyForm"),
+        quickReplyInput: document.getElementById("quickReplyInput"),
+        quickReplyAttachBtn: document.getElementById("quickReplyAttachBtn"),
+        quickReplyFileInput: document.getElementById("quickReplyFileInput"),
+        quickReplyAttachments: document.getElementById("quickReplyAttachments"),
+        quickReplySendBtn: document.getElementById("quickReplySendBtn"),
+
+        // Group Chat 2-way
+        chatGroupName: document.getElementById("chatGroupName"),
+        chatGroupDesc: document.getElementById("chatGroupDesc"),
+        chatGroupMemberBadge: document.getElementById("chatGroupMemberBadge"),
+        chatMessagesContainer: document.getElementById("chatMessagesContainer"),
+        chatTypingIndicator: document.getElementById("chatTypingIndicator"),
+        chatForm: document.getElementById("chatForm"),
+        chatInput: document.getElementById("chatInput"),
+        chatFileBtn: document.getElementById("chatFileBtn"),
+        chatFileInput: document.getElementById("chatFileInput"),
+        chatAttachmentPreview: document.getElementById("chatAttachmentPreview"),
+        chatSendBtn: document.getElementById("chatSendBtn"),
+
+        // Compose Modal
         composeModalEl: document.getElementById("composeModal"),
         composeForm: document.getElementById("composeForm"),
         composeAlert: document.getElementById("composeAlert"),
         recipientEmail: document.getElementById("recipientEmail"),
+        recipientSuggestions: document.getElementById("recipientSuggestions"),
         emailSubject: document.getElementById("emailSubject"),
         emailBody: document.getElementById("emailBody"),
         sendEmailBtn: document.getElementById("sendEmailBtn"),
@@ -73,11 +113,13 @@
         attachmentSizeSummary: document.getElementById("attachmentSizeSummary"),
         composeAttachmentPreview: document.getElementById("composeAttachmentPreview"),
 
+        // Lightbox
         imagePreviewModalEl: document.getElementById("imagePreviewModal"),
         imagePreviewTitle: document.getElementById("imagePreviewTitle"),
         imagePreviewImg: document.getElementById("imagePreviewImg"),
         imagePreviewDownloadBtn: document.getElementById("imagePreviewDownloadBtn"),
 
+        // Admin Official Group Modal
         groupModalEl: document.getElementById("groupModal"),
         tabSendGroup: document.getElementById("tab-send-group"),
         groupForm: document.getElementById("groupForm"),
@@ -86,7 +128,6 @@
         groupSubject: document.getElementById("groupSubject"),
         groupBody: document.getElementById("groupBody"),
         sendGroupBtn: document.getElementById("sendGroupBtn"),
-
         createGroupForm: document.getElementById("createGroupForm"),
         createGroupAlert: document.getElementById("createGroupAlert"),
         newGroupName: document.getElementById("newGroupName"),
@@ -95,6 +136,17 @@
         selectAllMembersBtn: document.getElementById("selectAllMembersBtn"),
         createGroupBtn: document.getElementById("createGroupBtn"),
 
+        // User Create Group Chat Modal
+        createGroupModalEl: document.getElementById("createGroupModal"),
+        userCreateGroupForm: document.getElementById("userCreateGroupForm"),
+        userCreateGroupAlert: document.getElementById("userCreateGroupAlert"),
+        userNewGroupName: document.getElementById("userNewGroupName"),
+        userNewGroupDesc: document.getElementById("userNewGroupDesc"),
+        userMemberCheckboxList: document.getElementById("userMemberCheckboxList"),
+        userSelectAllMembersBtn: document.getElementById("userSelectAllMembersBtn"),
+        userCreateGroupBtn: document.getElementById("userCreateGroupBtn"),
+
+        // Toasts
         notificationToastEl: document.getElementById("notificationToast"),
         toastClickTarget: document.getElementById("toastClickTarget"),
         toastSender: document.getElementById("toastSender"),
@@ -129,7 +181,6 @@
     function formatShortTime(timestamp) {
         if (!timestamp) return "";
         const str = String(timestamp);
-        // "2026-12-17 13:45:00" -> "13:45" if today, else "17/12"
         const match = str.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
         if (!match) return str;
         const [, year, month, day, hour, minute] = match;
@@ -138,7 +189,7 @@
             now.getFullYear() === Number(year) &&
             now.getMonth() + 1 === Number(month) &&
             now.getDate() === Number(day);
-        return isToday ? `${hour}:${minute}` : `${day}/${month}`;
+        return isToday ? `${hour}:${minute}` : `${day}/${month} ${hour}:${minute}`;
     }
 
     function formatFileSize(bytes) {
@@ -147,108 +198,28 @@
         return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
     }
 
-    function clearComposeAttachments() {
-        state.composeAttachments.forEach((item) => {
-            if (item.previewUrl) {
-                URL.revokeObjectURL(item.previewUrl);
-            }
-        });
-        state.composeAttachments = [];
-        dom.attachFileInput.value = "";
-        dom.attachImageInput.value = "";
-        renderComposeAttachments();
-    }
-
-    function addComposeFiles(fileList, isImageMode) {
-        setComposeAlert("", "");
-        const files = Array.from(fileList || []);
-        if (files.length === 0) return;
-
-        let currentTotal = state.composeAttachments.reduce((sum, item) => sum + item.file.size, 0);
-
-        for (const file of files) {
-            if (state.composeAttachments.length >= MAX_FILE_COUNT) {
-                setComposeAlert(`Chỉ được đính kèm tối đa ${MAX_FILE_COUNT} tệp/ảnh mỗi thư.`, "warning");
-                break;
-            }
-            if (file.size <= 0) {
-                setComposeAlert(`Tệp "${file.name}" rỗng và không thể đính kèm.`, "warning");
-                continue;
-            }
-            if (file.size > MAX_FILE_SIZE) {
-                setComposeAlert(`Tệp "${file.name}" (${formatFileSize(file.size)}) vượt quá giới hạn 25 MB.`, "danger");
-                continue;
-            }
-            if (currentTotal + file.size > MAX_TOTAL_SIZE) {
-                setComposeAlert(`Tổng dung lượng đính kèm vượt quá giới hạn 60 MB.`, "danger");
-                break;
-            }
-            const detectedImage = Boolean(file.type && file.type.startsWith("image/"));
-            if (isImageMode && !detectedImage) {
-                setComposeAlert(`"${file.name}" không phải định dạng ảnh hợp lệ.`, "warning");
-                continue;
-            }
-
-            currentTotal += file.size;
-            state.composeAttachments.push({
-                uid: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-                file,
-                isImage: isImageMode || detectedImage,
-                previewUrl: (isImageMode || detectedImage) ? URL.createObjectURL(file) : null
-            });
-        }
-
-        renderComposeAttachments();
-    }
-
-    function renderComposeAttachments() {
-        const items = state.composeAttachments;
-        const totalSize = items.reduce((sum, item) => sum + item.file.size, 0);
-
-        if (items.length === 0) {
-            dom.composeAttachmentPreview.classList.add("d-none");
-            dom.composeAttachmentPreview.innerHTML = "";
-            dom.attachmentSizeSummary.textContent = "Tối đa 25 MB/tệp · Tổng 60 MB · Tối đa 5 mục";
-            return;
-        }
-
-        dom.attachmentSizeSummary.textContent = `Đã chọn ${items.length}/${MAX_FILE_COUNT} mục · ${formatFileSize(totalSize)} / 60 MB`;
-        dom.composeAttachmentPreview.classList.remove("d-none");
-
-        dom.composeAttachmentPreview.innerHTML = items.map((item) => {
-            if (item.isImage && item.previewUrl) {
-                return `
-                    <div class="att-thumb-card" title="${escapeHtml(item.file.name)} (${formatFileSize(item.file.size)})">
-                        <img src="${item.previewUrl}" alt="${escapeHtml(item.file.name)}">
-                        <button type="button" class="att-remove-btn" data-remove-att="${item.uid}" title="Gỡ ảnh">&times;</button>
-                        <div class="att-thumb-caption">${escapeHtml(item.file.name)}</div>
-                    </div>
-                `;
-            }
-            return `
-                <div class="att-chip" title="${escapeHtml(item.file.name)}">
-                    <i class="bi bi-file-earmark-text text-primary"></i>
-                    <span class="att-chip-name">${escapeHtml(item.file.name)}</span>
-                    <span class="text-muted x-small flex-shrink-0">(${formatFileSize(item.file.size)})</span>
-                    <button type="button" class="att-remove-btn" data-remove-att="${item.uid}" title="Gỡ tệp">&times;</button>
-                </div>
-            `;
-        }).join("");
-    }
-
     function showActionToast(message) {
         dom.actionToastMessage.textContent = message;
         bootstrap.Toast.getOrCreateInstance(dom.actionToastEl).show();
     }
 
-    function setComposeAlert(message, type) {
+    function setAlert(el, message, type) {
+        if (!el) return;
         if (!message) {
-            dom.composeAlert.className = "alert d-none py-2 px-3 small";
-            dom.composeAlert.textContent = "";
+            el.className = "alert d-none py-2 px-3 small";
+            el.textContent = "";
             return;
         }
-        dom.composeAlert.className = `alert alert-${type || "danger"} py-2 px-3 small`;
-        dom.composeAlert.textContent = message;
+        el.className = `alert alert-${type || "danger"} py-2 px-3 small`;
+        el.textContent = message;
+    }
+
+    function openImageLightbox(src, name, downloadUrl) {
+        dom.imagePreviewTitle.textContent = name || "Xem ảnh";
+        dom.imagePreviewImg.src = src;
+        dom.imagePreviewDownloadBtn.href = downloadUrl || src;
+        dom.imagePreviewDownloadBtn.setAttribute("download", name || "image");
+        bootstrap.Modal.getOrCreateInstance(dom.imagePreviewModalEl).show();
     }
 
     function updateWsStatusUI(status) {
@@ -280,38 +251,204 @@
     }
 
     // =========================================================================
-    // AUTH & INIT
+    // VIEW SWITCHING (MAIL vs GROUP CHAT)
     // =========================================================================
-    function loadCurrentUser() {
+    function switchToMailMode() {
+        state.viewMode = "mail";
+        state.activeGroupId = null;
+        dom.mailWorkspace.classList.remove("chat-mode");
+        dom.mailListPane.classList.remove("d-none");
+        dom.mailDetailPane.classList.remove("d-none");
+        dom.groupChatPane.classList.add("d-none");
+        renderSidebarGroups();
+    }
+
+    function switchToChatMode(groupId) {
+        state.viewMode = "chat";
+        state.activeGroupId = Number(groupId);
+        state.groupUnreadCounts[state.activeGroupId] = 0;
+
+        dom.folderBtns.forEach((btn) => btn.classList.remove("active"));
+        dom.mailWorkspace.classList.add("chat-mode");
+        dom.mailListPane.classList.add("d-none");
+        dom.mailDetailPane.classList.add("d-none");
+        dom.groupChatPane.classList.remove("d-none");
+        dom.chatTypingIndicator.textContent = "";
+
+        renderSidebarGroups();
+        loadGroupChat(state.activeGroupId);
+    }
+
+    // =========================================================================
+    // ATTACHMENTS HELPERS (COMPOSE + QUICK REPLY + PASTE CTRL+V)
+    // =========================================================================
+    function extractPastedImages(clipboardEvent) {
+        const items = clipboardEvent.clipboardData && clipboardEvent.clipboardData.items;
+        if (!items) return [];
+        const files = [];
+        for (const item of items) {
+            if (item.kind === "file" && item.type && item.type.startsWith("image/")) {
+                const blob = item.getAsFile();
+                if (blob) {
+                    const ext = (item.type.split("/")[1] || "png").replace("jpeg", "jpg");
+                    const named = new File([blob], `pasted_${Date.now()}.${ext}`, { type: item.type });
+                    files.push(named);
+                }
+            }
+        }
+        return files;
+    }
+
+    function clearComposeAttachments() {
+        state.composeAttachments.forEach((item) => {
+            if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+        });
+        state.composeAttachments = [];
+        dom.attachFileInput.value = "";
+        dom.attachImageInput.value = "";
+        renderComposeAttachments();
+    }
+
+    function addFilesToTarget(fileList, targetArray, isImageMode, onError) {
+        const files = Array.from(fileList || []);
+        if (files.length === 0) return;
+        let currentTotal = targetArray.reduce((sum, item) => sum + item.file.size, 0);
+
+        for (const file of files) {
+            if (targetArray.length >= MAX_FILE_COUNT) {
+                onError(`Chỉ được đính kèm tối đa ${MAX_FILE_COUNT} tệp/ảnh mỗi thư.`, "warning");
+                break;
+            }
+            if (file.size <= 0) {
+                onError(`Tệp "${file.name}" rỗng.`, "warning");
+                continue;
+            }
+            if (file.size > MAX_FILE_SIZE) {
+                onError(`Tệp "${file.name}" (${formatFileSize(file.size)}) vượt quá giới hạn 25 MB.`, "danger");
+                continue;
+            }
+            if (currentTotal + file.size > MAX_TOTAL_SIZE) {
+                onError("Tổng dung lượng đính kèm vượt quá giới hạn 60 MB.", "danger");
+                break;
+            }
+            const detectedImage = Boolean(file.type && file.type.startsWith("image/"));
+            if (isImageMode && !detectedImage) {
+                onError(`"${file.name}" không phải định dạng ảnh hợp lệ.`, "warning");
+                continue;
+            }
+            currentTotal += file.size;
+            targetArray.push({
+                uid: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                file,
+                isImage: isImageMode || detectedImage,
+                previewUrl: (isImageMode || detectedImage) ? URL.createObjectURL(file) : null
+            });
+        }
+    }
+
+    function renderComposeAttachments() {
+        const items = state.composeAttachments;
+        const totalSize = items.reduce((sum, item) => sum + item.file.size, 0);
+        if (items.length === 0) {
+            dom.composeAttachmentPreview.classList.add("d-none");
+            dom.composeAttachmentPreview.innerHTML = "";
+            dom.attachmentSizeSummary.textContent = "Tối đa 25 MB/tệp · Tổng 60 MB · Tối đa 5 mục";
+            return;
+        }
+        dom.attachmentSizeSummary.textContent = `Đã chọn ${items.length}/${MAX_FILE_COUNT} mục · ${formatFileSize(totalSize)} / 60 MB`;
+        dom.composeAttachmentPreview.classList.remove("d-none");
+        dom.composeAttachmentPreview.innerHTML = items.map((item) => {
+            if (item.isImage && item.previewUrl) {
+                return `
+                    <div class="att-thumb-card" title="${escapeHtml(item.file.name)}">
+                        <img src="${item.previewUrl}" alt="${escapeHtml(item.file.name)}">
+                        <button type="button" class="att-remove-btn" data-remove-att="${item.uid}" title="Gỡ ảnh">&times;</button>
+                        <div class="att-thumb-caption">${escapeHtml(item.file.name)}</div>
+                    </div>
+                `;
+            }
+            return `
+                <div class="att-chip" title="${escapeHtml(item.file.name)}">
+                    <i class="bi bi-file-earmark-text text-primary"></i>
+                    <span class="att-chip-name">${escapeHtml(item.file.name)}</span>
+                    <span class="text-muted x-small flex-shrink-0">(${formatFileSize(item.file.size)})</span>
+                    <button type="button" class="att-remove-btn" data-remove-att="${item.uid}" title="Gỡ tệp">&times;</button>
+                </div>
+            `;
+        }).join("");
+    }
+
+    function clearQuickReplyAttachments() {
+        state.quickReplyAttachments.forEach((item) => {
+            if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+        });
+        state.quickReplyAttachments = [];
+        dom.quickReplyFileInput.value = "";
+        renderQuickReplyAttachments();
+    }
+
+    function renderQuickReplyAttachments() {
+        const items = state.quickReplyAttachments;
+        if (items.length === 0) {
+            dom.quickReplyAttachments.classList.add("d-none");
+            dom.quickReplyAttachments.innerHTML = "";
+            return;
+        }
+        dom.quickReplyAttachments.classList.remove("d-none");
+        dom.quickReplyAttachments.innerHTML = items.map((item) => `
+            <span class="att-chip py-1">
+                <i class="bi ${item.isImage ? "bi-image" : "bi-paperclip"} text-primary"></i>
+                <span class="att-chip-name">${escapeHtml(item.file.name)}</span>
+                <button type="button" class="att-remove-btn" data-remove-qr="${item.uid}">&times;</button>
+            </span>
+        `).join("");
+    }
+
+    // =========================================================================
+    // CONTACTS AUTOCOMPLETE (WITH ONLINE STATUS)
+    // =========================================================================
+    async function loadContacts() {
         try {
-            const raw = sessionStorage.getItem("webmail_user");
-            if (!raw) return null;
-            return JSON.parse(raw);
+            const list = await window.WebmailAPI.getContacts();
+            state.contacts = Array.isArray(list) ? list : [];
         } catch (e) {
-            return null;
+            state.contacts = [];
         }
     }
 
-    function renderUserHeader() {
-        if (!state.user) return;
-        const name = state.user.fullName || state.user.email || "Người dùng";
-        dom.currentUserName.textContent = name;
-        dom.currentUserEmail.textContent = state.user.email || "";
-        dom.currentUserAvatar.textContent = getInitials(name);
+    function renderRecipientSuggestions() {
+        const raw = dom.recipientEmail.value || "";
+        const segments = raw.split(",");
+        const currentTerm = segments[segments.length - 1].trim().toLowerCase();
+        const existing = new Set(segments.slice(0, -1).map((s) => s.trim().toLowerCase()).filter(Boolean));
 
-        const isAdmin = String(state.user.role || "").toUpperCase() === "ADMIN";
-        dom.currentUserRoleBadge.classList.toggle("d-none", !isAdmin);
-        dom.groupBroadcastBtn.classList.toggle("d-none", !isAdmin);
+        const matches = state.contacts.filter((c) => {
+            if (!c.email || existing.has(c.email.toLowerCase())) return false;
+            if (!currentTerm) return c.id !== state.user.id;
+            return c.email.toLowerCase().includes(currentTerm) || (c.fullName || "").toLowerCase().includes(currentTerm);
+        }).slice(0, 6);
 
-        if (window.WebmailAPI.USE_MOCK) {
-            dom.modeIndicator.innerHTML = '<i class="bi bi-cpu text-primary"></i><span>Chế độ: Mock Data</span>';
-        } else {
-            dom.modeIndicator.innerHTML = '<i class="bi bi-hdd-network text-success"></i><span>Chế độ: Live API</span>';
+        if (matches.length === 0) {
+            dom.recipientSuggestions.classList.add("d-none");
+            dom.recipientSuggestions.innerHTML = "";
+            return;
         }
+
+        dom.recipientSuggestions.innerHTML = matches.map((c) => `
+            <div class="contact-suggestion-item" data-pick-email="${escapeHtml(c.email)}">
+                <div class="min-w-0">
+                    <span class="${c.online ? "online-dot" : "offline-dot"} me-2" title="${c.online ? "Đang online" : "Ngoại tuyến"}"></span>
+                    <span class="fw-medium">${escapeHtml(c.fullName)}</span>
+                    <span class="text-muted ms-1">&lt;${escapeHtml(c.email)}&gt;</span>
+                </div>
+                <span class="x-small ${c.online ? "text-success" : "text-muted"}">${c.online ? "Online" : "Offline"}</span>
+            </div>
+        `).join("");
+        dom.recipientSuggestions.classList.remove("d-none");
     }
 
     // =========================================================================
-    // EMAIL LIST & DETAIL RENDERING
+    // EMAIL LIST, THREAD & INLINE QUICK REPLY
     // =========================================================================
     function getFilteredEmails() {
         const q = state.searchQuery.trim().toLowerCase();
@@ -342,16 +479,12 @@
             return;
         }
 
-        const html = list.map((email) => {
+        dom.emailListContainer.innerHTML = list.map((email) => {
             const isUnread = !email.isRead;
             const isActive = email.id === state.selectedEmailId;
             const hasAttachments = Array.isArray(email.attachments) && email.attachments.length > 0;
             const previewText = (email.body || "").replace(/\s+/g, " ").trim();
-            const classes = [
-                "email-item",
-                isUnread ? "unread" : "",
-                isActive ? "active" : ""
-            ].filter(Boolean).join(" ");
+            const classes = ["email-item", isUnread ? "unread" : "", isActive ? "active" : ""].filter(Boolean).join(" ");
 
             return `
                 <div class="${classes}" data-email-id="${email.id}" role="button" tabindex="0">
@@ -379,54 +512,17 @@
                 </div>
             `;
         }).join("");
-
-        dom.emailListContainer.innerHTML = html;
     }
 
-    function renderEmailDetail(email) {
-        if (!email) {
-            dom.detailContent.classList.add("d-none");
-            dom.detailEmptyState.classList.remove("d-none");
-            return;
-        }
-
-        dom.detailEmptyState.classList.add("d-none");
-        dom.detailContent.classList.remove("d-none");
-
-        dom.detailSubject.textContent = email.subject || "(Không có tiêu đề)";
-        dom.detailAvatar.textContent = getInitials(email.senderName || email.senderEmail);
-        dom.detailSenderName.textContent = email.senderName || "Không rõ";
-        dom.detailSenderEmail.textContent = email.senderEmail ? `<${email.senderEmail}>` : "";
-        dom.detailSentAt.textContent = email.sentAt || "";
-        dom.detailBody.textContent = email.body || "";
-
-        renderDetailAttachments(email.attachments);
-
-        dom.detailReadStatus.textContent = email.isRead ? "Đã đọc" : "Chưa đọc";
-        if (email.isStarred) {
-            dom.detailStarBtn.className = "btn btn-sm btn-warning text-dark";
-            dom.detailStarBtn.innerHTML = '<i class="bi bi-star-fill me-1"></i><span>Đã gắn sao</span>';
-        } else {
-            dom.detailStarBtn.className = "btn btn-sm btn-outline-warning";
-            dom.detailStarBtn.innerHTML = '<i class="bi bi-star me-1"></i><span>Gắn sao</span>';
-        }
-    }
-
-    function renderDetailAttachments(attachments) {
+    function buildAttachmentsHtml(attachments) {
         const list = Array.isArray(attachments) ? attachments : [];
-        if (list.length === 0) {
-            dom.detailAttachments.classList.add("d-none");
-            dom.detailAttachments.innerHTML = "";
-            return;
-        }
-
+        if (list.length === 0) return "";
         const images = list.filter((a) => a.isImage);
         const files = list.filter((a) => !a.isImage);
 
-        let html = `<div class="small fw-semibold text-secondary mb-2"><i class="bi bi-paperclip me-1"></i>Đính kèm (${list.length})</div>`;
-
+        let html = `<div class="mt-3 pt-2 border-top"><div class="x-small fw-semibold text-secondary mb-2"><i class="bi bi-paperclip me-1"></i>Đính kèm (${list.length})</div>`;
         if (images.length > 0) {
-            html += `<div class="detail-image-grid mb-3">` + images.map((img) => {
+            html += `<div class="detail-image-grid mb-2">` + images.map((img) => {
                 const viewUrl = img.previewUrl || window.WebmailAPI.getAttachmentUrl(img.id, false);
                 const dlUrl = img.previewUrl || window.WebmailAPI.getAttachmentUrl(img.id, true);
                 return `
@@ -434,21 +530,18 @@
                         <img src="${viewUrl}" alt="${escapeHtml(img.fileName)}" data-preview-src="${viewUrl}" data-preview-name="${escapeHtml(img.fileName)}" data-preview-dl="${dlUrl}">
                         <div class="detail-image-footer">
                             <span class="text-truncate" title="${escapeHtml(img.fileName)}">${escapeHtml(img.fileName)}</span>
-                            <a href="${dlUrl}" class="text-primary flex-shrink-0" title="Tải ảnh" download="${escapeHtml(img.fileName)}">
-                                <i class="bi bi-download"></i>
-                            </a>
+                            <a href="${dlUrl}" class="text-primary flex-shrink-0" title="Tải ảnh" download="${escapeHtml(img.fileName)}"><i class="bi bi-download"></i></a>
                         </div>
                     </div>
                 `;
             }).join("") + `</div>`;
         }
-
         if (files.length > 0) {
             html += `<div class="detail-file-list">` + files.map((file) => {
                 const dlUrl = file.previewUrl || window.WebmailAPI.getAttachmentUrl(file.id, true);
                 return `
                     <div class="detail-file-card">
-                        <i class="bi bi-file-earmark-arrow-down fs-4 text-primary flex-shrink-0"></i>
+                        <i class="bi bi-file-earmark-arrow-down fs-5 text-primary flex-shrink-0"></i>
                         <div class="flex-grow-1 min-w-0">
                             <div class="small fw-semibold text-truncate" title="${escapeHtml(file.fileName)}">${escapeHtml(file.fileName)}</div>
                             <div class="x-small text-muted">${formatFileSize(file.fileSize)}</div>
@@ -458,15 +551,70 @@
                 `;
             }).join("") + `</div>`;
         }
-
-        dom.detailAttachments.innerHTML = html;
-        dom.detailAttachments.classList.remove("d-none");
+        html += `</div>`;
+        return html;
     }
 
-    // =========================================================================
-    // DATA ACTIONS
-    // =========================================================================
+    function renderEmailDetail(email, threadList) {
+        if (!email) {
+            dom.detailContent.classList.add("d-none");
+            dom.detailEmptyState.classList.remove("d-none");
+            state.currentThread = [];
+            return;
+        }
+
+        const items = (Array.isArray(threadList) && threadList.length > 0) ? threadList : [email];
+        state.currentThread = items;
+
+        dom.detailEmptyState.classList.add("d-none");
+        dom.detailContent.classList.remove("d-none");
+        dom.detailSubject.textContent = email.subject || "(Không có tiêu đề)";
+        dom.detailReadStatus.textContent = email.isRead ? "Đã đọc" : "Chưa đọc";
+
+        if (items.length > 1) {
+            dom.detailThreadBadge.textContent = `${items.length} tin trong hội thoại`;
+            dom.detailThreadBadge.classList.remove("d-none");
+        } else {
+            dom.detailThreadBadge.classList.add("d-none");
+        }
+
+        if (email.isStarred) {
+            dom.detailStarBtn.className = "btn btn-sm btn-warning text-dark";
+            dom.detailStarBtn.innerHTML = '<i class="bi bi-star-fill me-1"></i><span>Đã gắn sao</span>';
+        } else {
+            dom.detailStarBtn.className = "btn btn-sm btn-outline-warning";
+            dom.detailStarBtn.innerHTML = '<i class="bi bi-star me-1"></i><span>Gắn sao</span>';
+        }
+
+        dom.detailThreadList.innerHTML = items.map((msg, idx) => {
+            const isLatest = idx === items.length - 1;
+            const isMe = msg.senderId === state.user.id;
+            return `
+                <div class="thread-card ${isLatest ? "thread-latest" : ""}">
+                    <div class="detail-meta mb-2 pb-2 border-bottom">
+                        <div class="avatar-circle avatar-sm">${escapeHtml(getInitials(msg.senderName || msg.senderEmail))}</div>
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="d-flex align-items-baseline justify-content-between gap-2 flex-wrap">
+                                <div>
+                                    <span class="fw-semibold small">${escapeHtml(msg.senderName || "Không rõ")}</span>
+                                    ${isMe ? '<span class="badge text-bg-light border text-primary ms-1 x-small">Bạn</span>' : ""}
+                                    <span class="x-small text-muted ms-1">${msg.senderEmail ? `&lt;${escapeHtml(msg.senderEmail)}&gt;` : ""}</span>
+                                </div>
+                                <time class="x-small text-muted">${escapeHtml(msg.sentAt || "")}</time>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="detail-body">${escapeHtml(msg.body || "")}</div>
+                    ${buildAttachmentsHtml(msg.attachments)}
+                </div>
+            `;
+        }).join("");
+
+        dom.detailScrollArea.scrollTop = dom.detailScrollArea.scrollHeight;
+    }
+
     async function loadFolder(folder, keepSelection) {
+        switchToMailMode();
         state.currentFolder = folder;
         if (!keepSelection) {
             state.selectedEmailId = null;
@@ -491,7 +639,12 @@
 
             if (keepSelection && state.selectedEmailId != null) {
                 const selected = state.emails.find((m) => m.id === state.selectedEmailId) || null;
-                renderEmailDetail(selected);
+                if (selected) {
+                    const thread = await window.WebmailAPI.getThread(selected.id);
+                    renderEmailDetail(selected, thread);
+                } else {
+                    renderEmailDetail(null);
+                }
             }
         } catch (err) {
             dom.emailListContainer.innerHTML = `
@@ -508,41 +661,43 @@
         if (!email) return;
 
         state.selectedEmailId = email.id;
+        clearQuickReplyAttachments();
+        dom.quickReplyInput.value = "";
 
-        // Tự động đánh dấu đã đọc nếu đang chưa đọc
         if (!email.isRead) {
             email.isRead = true;
             renderEmailList();
-            renderEmailDetail(email);
-            try {
-                await window.WebmailAPI.updateEmailStatus(email.id, "read");
-            } catch (err) {
-                console.warn("[API] Lỗi đánh dấu đã đọc:", err);
-            }
+            window.WebmailAPI.updateEmailStatus(email.id, "read").catch(() => {});
         } else {
             renderEmailList();
-            renderEmailDetail(email);
+        }
+
+        renderEmailDetail(email, [email]);
+        try {
+            const thread = await window.WebmailAPI.getThread(email.id);
+            if (state.selectedEmailId === email.id) {
+                renderEmailDetail(email, thread);
+            }
+        } catch (err) {
+            console.warn("[Thread] Lỗi tải chuỗi hội thoại:", err);
         }
     }
 
     async function toggleStar(emailId) {
         const email = state.emails.find((m) => m.id === emailId);
         if (!email) return;
-
         email.isStarred = !email.isStarred;
         renderEmailList();
         if (state.selectedEmailId === email.id) {
-            renderEmailDetail(email);
+            renderEmailDetail(email, state.currentThread);
         }
-
         try {
             await window.WebmailAPI.updateEmailStatus(email.id, "star");
         } catch (err) {
-            // Rollback nếu lỗi
             email.isStarred = !email.isStarred;
             renderEmailList();
             if (state.selectedEmailId === email.id) {
-                renderEmailDetail(email);
+                renderEmailDetail(email, state.currentThread);
             }
             showActionToast("Không thể cập nhật trạng thái gắn sao.");
         }
@@ -551,7 +706,6 @@
     async function deleteEmail(emailId) {
         const idx = state.emails.findIndex((m) => m.id === emailId);
         if (idx === -1) return;
-
         try {
             const res = await window.WebmailAPI.updateEmailStatus(emailId, "delete");
             if (res && res.status === "success") {
@@ -561,11 +715,7 @@
                     renderEmailDetail(null);
                 }
                 renderEmailList();
-                showActionToast(
-                    state.currentFolder === "trash"
-                        ? "Đã xóa vĩnh viễn thư."
-                        : "Đã chuyển thư vào Thùng rác."
-                );
+                showActionToast(state.currentFolder === "trash" ? "Đã xóa vĩnh viễn thư." : "Đã chuyển thư vào Thùng rác.");
             }
         } catch (err) {
             showActionToast(err.message || "Xóa thư thất bại.");
@@ -573,11 +723,136 @@
     }
 
     // =========================================================================
-    // REAL-TIME PUSH NOTIFICATION (NEW_EMAIL)
+    // GROUP CHAT 2-WAY (SIDEBAR + CHAT ROOM + REAL-TIME)
+    // =========================================================================
+    async function loadSidebarGroups() {
+        try {
+            const groups = await window.WebmailAPI.getGroups();
+            state.groups = Array.isArray(groups) ? groups : [];
+            renderSidebarGroups();
+        } catch (e) {
+            dom.sidebarGroupList.innerHTML = '<div class="x-small text-muted px-2">Không tải được nhóm</div>';
+        }
+    }
+
+    function renderSidebarGroups() {
+        if (state.groups.length === 0) {
+            dom.sidebarGroupList.innerHTML = '<div class="x-small text-muted px-2">Chưa có nhóm nào</div>';
+            return;
+        }
+        dom.sidebarGroupList.innerHTML = state.groups.map((g) => {
+            const isActive = state.viewMode === "chat" && state.activeGroupId === g.id;
+            const unread = state.groupUnreadCounts[g.id] || 0;
+            return `
+                <button type="button" class="folder-btn ${isActive ? "active" : ""}" data-group-id="${g.id}">
+                    <span class="d-flex align-items-center gap-2 min-w-0">
+                        <i class="bi bi-hash"></i>
+                        <span class="text-truncate">${escapeHtml(g.name)}</span>
+                    </span>
+                    ${unread > 0
+                        ? `<span class="badge rounded-pill text-bg-danger">${unread}</span>`
+                        : `<span class="x-small text-muted">${g.memberCount || 0}</span>`}
+                </button>
+            `;
+        }).join("");
+    }
+
+    async function loadGroupChat(groupId) {
+        const group = state.groups.find((g) => g.id === groupId);
+        dom.chatGroupName.textContent = group ? group.name : `Nhóm #${groupId}`;
+        dom.chatGroupDesc.textContent = (group && group.description) || "Phòng chat nhóm 2 chiều thời gian thực";
+        dom.chatGroupMemberBadge.textContent = `${(group && group.memberCount) || 0} thành viên`;
+
+        dom.chatMessagesContainer.innerHTML = `
+            <div class="text-center py-5 text-muted small">
+                <div class="spinner-border spinner-border-sm text-primary me-2"></div>Đang tải tin nhắn...
+            </div>
+        `;
+        try {
+            const msgs = await window.WebmailAPI.getGroupMessages(groupId);
+            state.groupMessages = Array.isArray(msgs) ? msgs : [];
+            renderGroupMessages();
+        } catch (err) {
+            dom.chatMessagesContainer.innerHTML = `<div class="text-center py-5 text-danger small">${escapeHtml(err.message || "Không thể tải tin nhắn nhóm.")}</div>`;
+        }
+    }
+
+    function buildChatMessageHtml(m) {
+        const isMine = m.senderId === state.user.id;
+        let attHtml = "";
+        if (m.attachmentName) {
+            const viewUrl = window.WebmailAPI.getGroupAttachmentUrl(m.id, false);
+            const dlUrl = window.WebmailAPI.getGroupAttachmentUrl(m.id, true);
+            if (m.isImage) {
+                attHtml = `<img src="${viewUrl}" alt="${escapeHtml(m.attachmentName)}" class="chat-bubble-img" data-preview-src="${viewUrl}" data-preview-name="${escapeHtml(m.attachmentName)}" data-preview-dl="${dlUrl}">`;
+            } else {
+                attHtml = `
+                    <div class="mt-2 p-2 rounded ${isMine ? "bg-white bg-opacity-25" : "bg-light border"} d-flex align-items-center gap-2">
+                        <i class="bi bi-file-earmark-arrow-down"></i>
+                        <a href="${dlUrl}" class="small text-truncate ${isMine ? "text-white" : "text-primary"} text-decoration-none fw-medium" download="${escapeHtml(m.attachmentName)}">${escapeHtml(m.attachmentName)}</a>
+                    </div>
+                `;
+            }
+        }
+        return `
+            <div class="chat-row ${isMine ? "mine" : "theirs"}" data-msg-id="${m.id}">
+                <div class="avatar-circle avatar-sm">${escapeHtml(getInitials(m.senderName || m.senderEmail))}</div>
+                <div class="min-w-0">
+                    <div class="chat-bubble-meta">
+                        ${isMine ? "Bạn" : escapeHtml(m.senderName || m.senderEmail)} · ${escapeHtml(formatShortTime(m.sentAt))}
+                    </div>
+                    <div class="chat-bubble">
+                        ${m.content ? escapeHtml(m.content) : ""}
+                        ${attHtml}
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    function renderGroupMessages() {
+        if (state.groupMessages.length === 0) {
+            dom.chatMessagesContainer.innerHTML = `
+                <div class="text-center py-5 text-muted small">
+                    <i class="bi bi-chat-dots fs-2 d-block mb-2 opacity-50"></i>
+                    Chưa có tin nhắn nào. Hãy bắt đầu cuộc trò chuyện!
+                </div>
+            `;
+            return;
+        }
+        dom.chatMessagesContainer.innerHTML = state.groupMessages.map(buildChatMessageHtml).join("");
+        dom.chatMessagesContainer.scrollTop = dom.chatMessagesContainer.scrollHeight;
+    }
+
+    function setChatPendingFile(file) {
+        if (!file) {
+            state.chatPendingFile = null;
+            dom.chatFileInput.value = "";
+            dom.chatAttachmentPreview.classList.add("d-none");
+            dom.chatAttachmentPreview.innerHTML = "";
+            return;
+        }
+        if (file.size > MAX_FILE_SIZE) {
+            showActionToast(`Tệp "${file.name}" vượt quá giới hạn 25 MB.`);
+            return;
+        }
+        state.chatPendingFile = file;
+        dom.chatAttachmentPreview.classList.remove("d-none");
+        dom.chatAttachmentPreview.innerHTML = `
+            <span class="att-chip py-1">
+                <i class="bi ${file.type && file.type.startsWith("image/") ? "bi-image" : "bi-paperclip"} text-primary"></i>
+                <span class="att-chip-name">${escapeHtml(file.name)}</span>
+                <span class="x-small text-muted">(${formatFileSize(file.size)})</span>
+                <button type="button" class="att-remove-btn" id="clearChatFileBtn">&times;</button>
+            </span>
+        `;
+    }
+
+    // =========================================================================
+    // REAL-TIME WEBSOCKET HANDLERS (NEW_EMAIL, GROUP_MESSAGE, GROUP_TYPING)
     // =========================================================================
     function handleNewEmailNotification(payload) {
         if (!payload) return;
-
         const incoming = {
             id: payload.emailId || Date.now(),
             folder: "inbox",
@@ -590,46 +865,76 @@
             sentAt: payload.timestamp || "Vừa xong"
         };
 
-        // Đồng bộ vào dữ liệu Mock nếu đang bật Mock Mode
         if (window.WebmailAPI.USE_MOCK && typeof window.WebmailAPI._injectMockIncomingEmail === "function") {
             window.WebmailAPI._injectMockIncomingEmail(incoming);
         }
 
-        // Chèn ngay lên đầu danh sách nếu đang mở Hộp thư đến
-        if (state.currentFolder === "inbox") {
+        if (state.viewMode === "mail" && state.currentFolder === "inbox") {
             if (!window.WebmailAPI.USE_MOCK) {
-                // Tải lại inbox từ server để lấy đủ nội dung & tệp đính kèm của thư mới
                 loadFolder("inbox", true);
-            } else {
-                const exists = state.emails.some((m) => m.id === incoming.id);
-                if (!exists) {
-                    state.emails.unshift(incoming);
-                    renderEmailList();
-                }
+            } else if (!state.emails.some((m) => m.id === incoming.id)) {
+                state.emails.unshift(incoming);
+                renderEmailList();
             }
         } else {
             updateInboxUnreadBadge(state.inboxUnreadCount + 1);
         }
 
-        // Bật Popup Toast góc màn hình
         state.lastToastEmailId = incoming.id;
+        state.lastToastGroupId = null;
         dom.toastSender.textContent = incoming.senderName + (incoming.senderEmail ? ` (${incoming.senderEmail})` : "");
         dom.toastSubject.textContent = incoming.subject;
         dom.toastPreview.textContent = payload.preview || incoming.body;
         dom.toastTime.textContent = formatShortTime(incoming.sentAt) || "Vừa xong";
-
         bootstrap.Toast.getOrCreateInstance(dom.notificationToastEl).show();
     }
 
-    /**
-     * Hàm kiểm thử độc lập Toast từ F12 Console (Giai đoạn 4)
-     * Ví dụ: window.simulateNewEmail() hoặc truyền object JSON mẫu theo Mục 3.
-     */
+    function handleGroupMessageEvent(payload) {
+        if (!payload || !payload.message) return;
+        const msg = payload.message;
+        const gid = Number(payload.groupId || msg.groupId);
+
+        if (state.viewMode === "chat" && state.activeGroupId === gid) {
+            if (!state.groupMessages.some((m) => m.id === msg.id)) {
+                state.groupMessages.push(msg);
+                renderGroupMessages();
+            }
+            dom.chatTypingIndicator.textContent = "";
+            return;
+        }
+
+        // Nếu đang ở màn hình khác: tăng badge nhóm + bật Toast (nếu không phải mình gửi)
+        if (msg.senderId !== state.user.id) {
+            state.groupUnreadCounts[gid] = (state.groupUnreadCounts[gid] || 0) + 1;
+            renderSidebarGroups();
+
+            const group = state.groups.find((g) => g.id === gid);
+            state.lastToastEmailId = null;
+            state.lastToastGroupId = gid;
+            dom.toastSender.textContent = `#${group ? group.name : "Nhóm " + gid} · ${msg.senderName || "Thành viên"}`;
+            dom.toastSubject.textContent = "Tin nhắn nhóm mới";
+            dom.toastPreview.textContent = msg.content || (msg.attachmentName ? `[Đính kèm: ${msg.attachmentName}]` : "");
+            dom.toastTime.textContent = formatShortTime(msg.sentAt) || "Vừa xong";
+            bootstrap.Toast.getOrCreateInstance(dom.notificationToastEl).show();
+        }
+    }
+
+    function handleGroupTypingEvent(payload) {
+        if (!payload || state.viewMode !== "chat" || Number(payload.groupId) !== state.activeGroupId) {
+            return;
+        }
+        if (payload.userId === state.user.id) return;
+        dom.chatTypingIndicator.textContent = `${payload.fullName || "Ai đó"} đang nhập...`;
+        if (state.typingClearTimer) clearTimeout(state.typingClearTimer);
+        state.typingClearTimer = setTimeout(() => {
+            dom.chatTypingIndicator.textContent = "";
+        }, 3000);
+    }
+
     global.simulateNewEmail = function (customPayload) {
         const now = new Date();
         const pad = (n) => String(n).padStart(2, "0");
         const ts = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-
         const sample = Object.assign({
             type: "NEW_EMAIL",
             emailId: Math.floor(500 + Math.random() * 500),
@@ -639,37 +944,96 @@
             preview: "Xin chào! Đây là thông báo đẩy tức thì không cần tải lại trang (F5).",
             timestamp: ts
         }, customPayload || {});
-
         handleNewEmailNotification(sample);
         return sample;
     };
 
     // =========================================================================
+    // GROUP MODALS (ADMIN + USER CREATE GROUP)
+    // =========================================================================
+    async function populateUserCheckboxes(containerEl, alertEl) {
+        setAlert(alertEl, "", "");
+        containerEl.innerHTML = '<div class="text-muted small">Đang tải danh bạ...</div>';
+        try {
+            const users = await window.WebmailAPI.getContacts();
+            state.contacts = Array.isArray(users) ? users : [];
+            if (state.contacts.length === 0) {
+                containerEl.innerHTML = '<div class="text-muted small">Chưa có người dùng nào.</div>';
+                return;
+            }
+            containerEl.innerHTML = state.contacts.map((u) => {
+                const isSelf = u.id === state.user.id;
+                const roleBadge = String(u.role || "").toUpperCase() === "ADMIN" ? '<span class="badge text-bg-danger ms-1">ADMIN</span>' : "";
+                return `
+                    <div class="form-check py-1">
+                        <input class="form-check-input group-member-checkbox" type="checkbox" value="${u.id}" id="chk_${containerEl.id}_${u.id}" checked ${isSelf ? "disabled" : ""}>
+                        <label class="form-check-label small" for="chk_${containerEl.id}_${u.id}">
+                            <span class="${u.online ? "online-dot" : "offline-dot"} me-1"></span>
+                            <span class="fw-medium">${escapeHtml(u.fullName)}</span>
+                            <span class="text-muted">(${escapeHtml(u.email)})</span>
+                            ${isSelf ? '<span class="badge text-bg-light border text-secondary ms-1">Bạn</span>' : ""}
+                            ${roleBadge}
+                        </label>
+                    </div>
+                `;
+            }).join("");
+        } catch (err) {
+            containerEl.innerHTML = '<div class="text-danger small">Không thể tải danh sách thành viên.</div>';
+            setAlert(alertEl, err.message || "Không thể tải danh sách thành viên.", "danger");
+        }
+    }
+
+    async function loadGroupsForAdminModal(preselectGroupId) {
+        setAlert(dom.groupAlert, "", "");
+        dom.groupSelect.innerHTML = '<option value="">Đang tải danh sách nhóm...</option>';
+        try {
+            const groups = await window.WebmailAPI.getGroups();
+            state.groups = Array.isArray(groups) ? groups : [];
+            renderSidebarGroups();
+            if (state.groups.length === 0) {
+                dom.groupSelect.innerHTML = '<option value="">Chưa có nhóm nào</option>';
+                return;
+            }
+            dom.groupSelect.innerHTML = state.groups.map((g) => `<option value="${g.id}">${escapeHtml(g.name)} (${g.memberCount || 0} thành viên)</option>`).join("");
+            if (preselectGroupId != null) {
+                dom.groupSelect.value = String(preselectGroupId);
+            }
+        } catch (err) {
+            dom.groupSelect.innerHTML = '<option value="">Lỗi tải danh sách nhóm</option>';
+            setAlert(dom.groupAlert, err.message || "Không thể tải danh sách nhóm.", "danger");
+        }
+    }
+
+    // =========================================================================
     // EVENT BINDINGS
     // =========================================================================
     function bindEvents() {
-        // Folder switching
+        // Mail folders
         dom.folderBtns.forEach((btn) => {
             btn.addEventListener("click", () => {
                 const folder = btn.dataset.folder;
-                if (folder && folder !== state.currentFolder) {
+                if (folder) {
                     loadFolder(folder, false);
                 }
             });
         });
 
-        // Refresh button
-        dom.refreshBtn.addEventListener("click", () => {
-            loadFolder(state.currentFolder, true);
+        // Sidebar Group Chats click
+        dom.sidebarGroupList.addEventListener("click", (e) => {
+            const btn = e.target.closest("[data-group-id]");
+            if (btn) {
+                switchToChatMode(Number(btn.dataset.groupId));
+            }
         });
 
-        // Client search filter
+        // Refresh & Search
+        dom.refreshBtn.addEventListener("click", () => loadFolder(state.currentFolder, true));
         dom.searchInput.addEventListener("input", (e) => {
             state.searchQuery = e.target.value || "";
             renderEmailList();
         });
 
-        // Email list delegation (select / star)
+        // Email list click
         dom.emailListContainer.addEventListener("click", (e) => {
             const starBtn = e.target.closest('[data-action="star"]');
             if (starBtn) {
@@ -677,125 +1041,367 @@
                 toggleStar(Number(starBtn.dataset.emailId));
                 return;
             }
-
             const item = e.target.closest(".email-item");
-            if (item) {
-                selectEmail(Number(item.dataset.emailId));
-            }
+            if (item) selectEmail(Number(item.dataset.emailId));
         });
 
-        // Detail pane actions
+        // Detail toolbar actions
         dom.detailStarBtn.addEventListener("click", () => {
-            if (state.selectedEmailId != null) {
-                toggleStar(state.selectedEmailId);
-            }
+            if (state.selectedEmailId != null) toggleStar(state.selectedEmailId);
         });
-
         dom.detailDeleteBtn.addEventListener("click", () => {
-            if (state.selectedEmailId != null) {
-                deleteEmail(state.selectedEmailId);
+            if (state.selectedEmailId != null) deleteEmail(state.selectedEmailId);
+        });
+        dom.detailReplyBtn.addEventListener("click", () => {
+            dom.quickReplyInput.focus();
+            dom.quickReplyInput.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+
+        // Lightbox delegation (Thread images + Chat images)
+        document.addEventListener("click", (e) => {
+            const img = e.target.closest("img[data-preview-src]");
+            if (!img) return;
+            openImageLightbox(img.dataset.previewSrc, img.dataset.previewName, img.dataset.previewDl);
+        });
+
+        // Inline Quick Reply
+        dom.quickReplyAttachBtn.addEventListener("click", () => dom.quickReplyFileInput.click());
+        dom.quickReplyFileInput.addEventListener("change", (e) => {
+            addFilesToTarget(e.target.files, state.quickReplyAttachments, false, (msg) => showActionToast(msg));
+            renderQuickReplyAttachments();
+            dom.quickReplyFileInput.value = "";
+        });
+        dom.quickReplyAttachments.addEventListener("click", (e) => {
+            const btn = e.target.closest("[data-remove-qr]");
+            if (!btn) return;
+            const idx = state.quickReplyAttachments.findIndex((x) => x.uid === btn.dataset.removeQr);
+            if (idx !== -1) {
+                const [rem] = state.quickReplyAttachments.splice(idx, 1);
+                if (rem && rem.previewUrl) URL.revokeObjectURL(rem.previewUrl);
+                renderQuickReplyAttachments();
+            }
+        });
+        dom.quickReplyInput.addEventListener("paste", (e) => {
+            const imgs = extractPastedImages(e);
+            if (imgs.length > 0) {
+                addFilesToTarget(imgs, state.quickReplyAttachments, true, (msg) => showActionToast(msg));
+                renderQuickReplyAttachments();
+                showActionToast("Đã dán ảnh vào trả lời nhanh!");
+            }
+        });
+        dom.quickReplyInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                dom.quickReplyForm.requestSubmit();
+            }
+        });
+        dom.quickReplyForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const body = dom.quickReplyInput.value.trim();
+            if (!body && state.quickReplyAttachments.length === 0) return;
+
+            const latest = state.currentThread[state.currentThread.length - 1]
+                || state.emails.find((m) => m.id === state.selectedEmailId);
+            if (!latest) return;
+
+            // Xác định người nhận trả lời (ưu tiên người gửi khác mình trong chuỗi)
+            let replyTo = latest.senderEmail;
+            if (latest.senderId === state.user.id) {
+                const other = [...state.currentThread].reverse().find((m) => m.senderId !== state.user.id);
+                if (other) replyTo = other.senderEmail;
+                else {
+                    const selected = state.emails.find((m) => m.id === state.selectedEmailId);
+                    if (selected && selected.senderEmail) replyTo = selected.senderEmail;
+                }
+            }
+            const rawSubj = latest.subject || "";
+            const subject = rawSubj.toLowerCase().startsWith("re:") ? rawSubj : `Re: ${rawSubj}`;
+
+            dom.quickReplySendBtn.disabled = true;
+            try {
+                const res = await window.WebmailAPI.sendEmail(
+                    replyTo,
+                    subject,
+                    body || "(Đính kèm tệp)",
+                    state.quickReplyAttachments,
+                    latest.id
+                );
+                if (res && res.status === "success") {
+                    dom.quickReplyInput.value = "";
+                    clearQuickReplyAttachments();
+                    showActionToast("Đã gửi trả lời!");
+                    const updatedThread = await window.WebmailAPI.getThread(latest.id);
+                    const selected = state.emails.find((m) => m.id === state.selectedEmailId) || latest;
+                    renderEmailDetail(selected, updatedThread);
+                }
+            } catch (err) {
+                showActionToast(err.message || "Không thể gửi trả lời.");
+            } finally {
+                dom.quickReplySendBtn.disabled = false;
             }
         });
 
-        dom.detailReplyBtn.addEventListener("click", () => {
-            const current = state.emails.find((m) => m.id === state.selectedEmailId);
-            if (!current) return;
-            setComposeAlert("", "");
-            dom.recipientEmail.value = current.senderEmail || "";
-            const subj = current.subject || "";
-            dom.emailSubject.value = subj.toLowerCase().startsWith("re:") ? subj : `Re: ${subj}`;
-            dom.emailBody.value = "";
-            bootstrap.Modal.getOrCreateInstance(dom.composeModalEl).show();
-            setTimeout(() => dom.emailBody.focus(), 200);
-        });
-
-        // Reset alert when opening compose modal
+        // Compose Modal (Autocomplete + Ctrl+V + Multi-To + Attachments)
         dom.composeModalEl.addEventListener("show.bs.modal", () => {
-            setComposeAlert("", "");
+            setAlert(dom.composeAlert, "", "");
+            loadContacts();
+        });
+        dom.recipientEmail.addEventListener("focus", renderRecipientSuggestions);
+        dom.recipientEmail.addEventListener("input", renderRecipientSuggestions);
+        dom.recipientSuggestions.addEventListener("mousedown", (e) => {
+            const item = e.target.closest("[data-pick-email]");
+            if (!item) return;
+            e.preventDefault();
+            const picked = item.dataset.pickEmail;
+            const parts = dom.recipientEmail.value.split(",").map((s) => s.trim());
+            parts[parts.length - 1] = picked;
+            dom.recipientEmail.value = parts.filter(Boolean).join(", ") + ", ";
+            dom.recipientSuggestions.classList.add("d-none");
+            dom.recipientEmail.focus();
+        });
+        dom.recipientEmail.addEventListener("blur", () => {
+            setTimeout(() => dom.recipientSuggestions.classList.add("d-none"), 150);
+        });
+        dom.emailBody.addEventListener("paste", (e) => {
+            const imgs = extractPastedImages(e);
+            if (imgs.length > 0) {
+                addFilesToTarget(imgs, state.composeAttachments, true, (msg, type) => setAlert(dom.composeAlert, msg, type));
+                renderComposeAttachments();
+                showActionToast("Đã dán ảnh vào thư!");
+            }
         });
 
-        // Attachment file & image buttons
         dom.attachFileBtn.addEventListener("click", () => dom.attachFileInput.click());
         dom.attachImageBtn.addEventListener("click", () => dom.attachImageInput.click());
-
         dom.attachFileInput.addEventListener("change", (e) => {
-            addComposeFiles(e.target.files, false);
+            setAlert(dom.composeAlert, "", "");
+            addFilesToTarget(e.target.files, state.composeAttachments, false, (msg, type) => setAlert(dom.composeAlert, msg, type));
+            renderComposeAttachments();
             dom.attachFileInput.value = "";
         });
-
         dom.attachImageInput.addEventListener("change", (e) => {
-            addComposeFiles(e.target.files, true);
+            setAlert(dom.composeAlert, "", "");
+            addFilesToTarget(e.target.files, state.composeAttachments, true, (msg, type) => setAlert(dom.composeAlert, msg, type));
+            renderComposeAttachments();
             dom.attachImageInput.value = "";
         });
-
         dom.composeAttachmentPreview.addEventListener("click", (e) => {
             const removeBtn = e.target.closest("[data-remove-att]");
             if (!removeBtn) return;
-            const uid = removeBtn.dataset.removeAtt;
-            const idx = state.composeAttachments.findIndex((item) => item.uid === uid);
+            const idx = state.composeAttachments.findIndex((item) => item.uid === removeBtn.dataset.removeAtt);
             if (idx !== -1) {
                 const [removed] = state.composeAttachments.splice(idx, 1);
-                if (removed && removed.previewUrl) {
-                    URL.revokeObjectURL(removed.previewUrl);
-                }
+                if (removed && removed.previewUrl) URL.revokeObjectURL(removed.previewUrl);
                 renderComposeAttachments();
             }
         });
 
-        // Image Lightbox click in reading pane
-        dom.detailAttachments.addEventListener("click", (e) => {
-            const img = e.target.closest("img[data-preview-src]");
-            if (!img) return;
-            dom.imagePreviewTitle.textContent = img.dataset.previewName || "Xem ảnh";
-            dom.imagePreviewImg.src = img.dataset.previewSrc;
-            dom.imagePreviewDownloadBtn.href = img.dataset.previewDl || img.dataset.previewSrc;
-            dom.imagePreviewDownloadBtn.setAttribute("download", img.dataset.previewName || "image");
-            bootstrap.Modal.getOrCreateInstance(dom.imagePreviewModalEl).show();
-        });
-
-        // Compose submit
         dom.composeForm.addEventListener("submit", async (e) => {
             e.preventDefault();
-            setComposeAlert("", "");
+            setAlert(dom.composeAlert, "", "");
 
-            const recipientEmail = dom.recipientEmail.value.trim();
+            const recipientEmail = dom.recipientEmail.value.replace(/,\s*$/, "").trim();
             const subject = dom.emailSubject.value.trim();
             const body = dom.emailBody.value.trim();
-
             if (!recipientEmail || !subject || !body) {
-                setComposeAlert("Vui lòng nhập đầy đủ người nhận, tiêu đề và nội dung thư.", "warning");
+                setAlert(dom.composeAlert, "Vui lòng nhập đầy đủ người nhận, tiêu đề và nội dung thư.", "warning");
                 return;
             }
 
             dom.sendEmailBtn.disabled = true;
             dom.sendEmailBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Đang gửi...';
-
             try {
-                const res = await window.WebmailAPI.sendEmail(recipientEmail, subject, body, state.composeAttachments);
+                const res = await window.WebmailAPI.sendEmail(recipientEmail, subject, body, state.composeAttachments, null);
                 if (res && res.status === "success") {
                     bootstrap.Modal.getOrCreateInstance(dom.composeModalEl).hide();
                     dom.composeForm.reset();
                     clearComposeAttachments();
                     showActionToast(res.message || "Đã gửi thư thành công!");
-                    if (state.currentFolder === "sent") {
+                    if (state.viewMode === "mail" && state.currentFolder === "sent") {
                         loadFolder("sent", false);
                     }
                 } else {
-                    setComposeAlert((res && res.message) || "Gửi thư thất bại.", "danger");
+                    setAlert(dom.composeAlert, (res && res.message) || "Gửi thư thất bại.", "danger");
                 }
             } catch (err) {
-                setComposeAlert(err.message || "Không thể kết nối máy chủ để gửi thư.", "danger");
+                setAlert(dom.composeAlert, err.message || "Không thể kết nối máy chủ để gửi thư.", "danger");
             } finally {
                 dom.sendEmailBtn.disabled = false;
                 dom.sendEmailBtn.innerHTML = '<i class="bi bi-send-fill me-1"></i>Gửi thư';
             }
         });
 
-        // Click on Toast -> jump to inbox & open the new email
+        // Group Chat Form
+        dom.chatFileBtn.addEventListener("click", () => dom.chatFileInput.click());
+        dom.chatFileInput.addEventListener("change", (e) => {
+            if (e.target.files && e.target.files[0]) {
+                setChatPendingFile(e.target.files[0]);
+            }
+        });
+        dom.chatAttachmentPreview.addEventListener("click", (e) => {
+            if (e.target.closest("#clearChatFileBtn")) setChatPendingFile(null);
+        });
+        dom.chatInput.addEventListener("paste", (e) => {
+            const imgs = extractPastedImages(e);
+            if (imgs.length > 0) {
+                setChatPendingFile(imgs[0]);
+            }
+        });
+        dom.chatInput.addEventListener("input", () => {
+            const now = Date.now();
+            if (wsClient && state.activeGroupId != null && now - state.lastTypingSentAt > 2000) {
+                state.lastTypingSentAt = now;
+                wsClient.sendTyping(state.activeGroupId);
+            }
+        });
+        dom.chatForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            if (state.activeGroupId == null) return;
+            const content = dom.chatInput.value.trim();
+            if (!content && !state.chatPendingFile) return;
+
+            dom.chatSendBtn.disabled = true;
+            try {
+                const res = await window.WebmailAPI.sendGroupChatMessage(state.activeGroupId, content, state.chatPendingFile);
+                if (res && res.status === "success") {
+                    dom.chatInput.value = "";
+                    setChatPendingFile(null);
+                    if (res.message && !state.groupMessages.some((m) => m.id === res.message.id)) {
+                        state.groupMessages.push(res.message);
+                        renderGroupMessages();
+                    }
+                }
+            } catch (err) {
+                showActionToast(err.message || "Gửi tin nhắn nhóm thất bại.");
+            } finally {
+                dom.chatSendBtn.disabled = false;
+                dom.chatInput.focus();
+            }
+        });
+
+        // User Create Group Modal (All Users)
+        dom.createGroupModalEl.addEventListener("show.bs.modal", () => {
+            populateUserCheckboxes(dom.userMemberCheckboxList, dom.userCreateGroupAlert);
+        });
+        dom.userSelectAllMembersBtn.addEventListener("click", () => {
+            const cbs = Array.from(dom.userMemberCheckboxList.querySelectorAll(".group-member-checkbox:not(:disabled)"));
+            const allChecked = cbs.every((cb) => cb.checked);
+            cbs.forEach((cb) => { cb.checked = !allChecked; });
+            dom.userSelectAllMembersBtn.textContent = allChecked ? "Chọn tất cả" : "Bỏ chọn tất cả";
+        });
+        dom.userCreateGroupForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            setAlert(dom.userCreateGroupAlert, "", "");
+            const name = dom.userNewGroupName.value.trim();
+            const desc = dom.userNewGroupDesc.value.trim();
+            const memberIds = Array.from(dom.userMemberCheckboxList.querySelectorAll(".group-member-checkbox:checked"))
+                .map((cb) => Number(cb.value));
+
+            if (!name) {
+                setAlert(dom.userCreateGroupAlert, "Vui lòng nhập tên nhóm chat.", "warning");
+                return;
+            }
+
+            dom.userCreateGroupBtn.disabled = true;
+            try {
+                const res = await window.WebmailAPI.createGroup(name, desc, memberIds);
+                if (res && res.status === "success") {
+                    bootstrap.Modal.getOrCreateInstance(dom.createGroupModalEl).hide();
+                    dom.userCreateGroupForm.reset();
+                    showActionToast(res.message || "Đã tạo nhóm chat mới!");
+                    await loadSidebarGroups();
+                    if (res.groupId) switchToChatMode(res.groupId);
+                } else {
+                    setAlert(dom.userCreateGroupAlert, (res && res.message) || "Tạo nhóm thất bại.", "danger");
+                }
+            } catch (err) {
+                setAlert(dom.userCreateGroupAlert, err.message || "Không thể tạo nhóm.", "danger");
+            } finally {
+                dom.userCreateGroupBtn.disabled = false;
+            }
+        });
+
+        // Admin Official Announcement Modal
+        dom.groupModalEl.addEventListener("show.bs.modal", () => {
+            loadGroupsForAdminModal();
+            populateUserCheckboxes(dom.memberCheckboxList, dom.createGroupAlert);
+        });
+        dom.selectAllMembersBtn.addEventListener("click", () => {
+            const cbs = Array.from(dom.memberCheckboxList.querySelectorAll(".group-member-checkbox:not(:disabled)"));
+            const allChecked = cbs.every((cb) => cb.checked);
+            cbs.forEach((cb) => { cb.checked = !allChecked; });
+            dom.selectAllMembersBtn.textContent = allChecked ? "Chọn tất cả" : "Bỏ chọn tất cả";
+        });
+        dom.createGroupForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            setAlert(dom.createGroupAlert, "", "");
+            const name = dom.newGroupName.value.trim();
+            const desc = dom.newGroupDesc.value.trim();
+            const memberIds = Array.from(dom.memberCheckboxList.querySelectorAll(".group-member-checkbox:checked"))
+                .map((cb) => Number(cb.value));
+
+            if (!name) {
+                setAlert(dom.createGroupAlert, "Vui lòng nhập tên nhóm.", "warning");
+                return;
+            }
+
+            dom.createGroupBtn.disabled = true;
+            try {
+                const res = await window.WebmailAPI.createGroup(name, desc, memberIds);
+                if (res && res.status === "success") {
+                    dom.createGroupForm.reset();
+                    showActionToast(res.message || "Đã tạo nhóm mới!");
+                    await loadGroupsForAdminModal(res.groupId);
+                    bootstrap.Tab.getOrCreateInstance(dom.tabSendGroup).show();
+                } else {
+                    setAlert(dom.createGroupAlert, (res && res.message) || "Tạo nhóm thất bại.", "danger");
+                }
+            } catch (err) {
+                setAlert(dom.createGroupAlert, err.message || "Không thể tạo nhóm.", "danger");
+            } finally {
+                dom.createGroupBtn.disabled = false;
+            }
+        });
+        dom.groupForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            setAlert(dom.groupAlert, "", "");
+            const groupId = dom.groupSelect.value;
+            const subject = dom.groupSubject.value.trim();
+            const body = dom.groupBody.value.trim();
+            if (!groupId || !subject || !body) {
+                setAlert(dom.groupAlert, "Vui lòng chọn nhóm, nhập tiêu đề và nội dung.", "warning");
+                return;
+            }
+
+            dom.sendGroupBtn.disabled = true;
+            try {
+                const res = await window.WebmailAPI.sendGroupEmail(groupId, subject, body);
+                if (res && res.status === "success") {
+                    bootstrap.Modal.getOrCreateInstance(dom.groupModalEl).hide();
+                    dom.groupForm.reset();
+                    showActionToast(res.message || "Đã gửi thông báo nhóm thành công!");
+                    if (state.viewMode === "mail" && state.currentFolder === "sent") {
+                        loadFolder("sent", false);
+                    }
+                } else {
+                    setAlert(dom.groupAlert, (res && res.message) || "Gửi thông báo nhóm thất bại.", "danger");
+                }
+            } catch (err) {
+                setAlert(dom.groupAlert, err.message || "Không thể gửi thông báo nhóm.", "danger");
+            } finally {
+                dom.sendGroupBtn.disabled = false;
+            }
+        });
+
+        // Toast click -> jump to Inbox email OR Group Chat room
         dom.toastClickTarget.addEventListener("click", async () => {
             bootstrap.Toast.getOrCreateInstance(dom.notificationToastEl).hide();
+            if (state.lastToastGroupId != null) {
+                switchToChatMode(state.lastToastGroupId);
+                return;
+            }
             const targetId = state.lastToastEmailId;
-            if (state.currentFolder !== "inbox") {
+            if (state.viewMode !== "mail" || state.currentFolder !== "inbox") {
                 await loadFolder("inbox", false);
             }
             if (targetId != null) {
@@ -803,193 +1409,52 @@
             }
         });
 
-        // Group Notification & Creation Modal (ADMIN)
-        dom.groupModalEl.addEventListener("show.bs.modal", () => {
-            loadGroupsForModal();
-            loadUsersForGroupModal();
-        });
-
-        dom.selectAllMembersBtn.addEventListener("click", () => {
-            const checkboxes = dom.memberCheckboxList.querySelectorAll(".group-member-checkbox");
-            const allChecked = Array.from(checkboxes).every((cb) => cb.checked);
-            checkboxes.forEach((cb) => { cb.checked = !allChecked; });
-            dom.selectAllMembersBtn.textContent = allChecked ? "Chọn tất cả" : "Bỏ chọn tất cả";
-        });
-
-        dom.createGroupForm.addEventListener("submit", async (e) => {
-            e.preventDefault();
-            setCreateGroupAlert("", "");
-
-            const name = dom.newGroupName.value.trim();
-            const description = dom.newGroupDesc.value.trim();
-            const memberIds = Array.from(dom.memberCheckboxList.querySelectorAll(".group-member-checkbox:checked"))
-                .map((cb) => Number(cb.value));
-
-            if (!name) {
-                setCreateGroupAlert("Vui lòng nhập tên nhóm.", "warning");
-                return;
-            }
-            if (memberIds.length === 0) {
-                setCreateGroupAlert("Vui lòng chọn ít nhất 1 thành viên.", "warning");
-                return;
-            }
-
-            dom.createGroupBtn.disabled = true;
-            dom.createGroupBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Đang tạo...';
-
-            try {
-                const res = await window.WebmailAPI.createGroup(name, description, memberIds);
-                if (res && res.status === "success") {
-                    dom.createGroupForm.reset();
-                    showActionToast(res.message || "Đã tạo nhóm mới thành công!");
-                    await loadGroupsForModal(res.groupId);
-                    bootstrap.Tab.getOrCreateInstance(dom.tabSendGroup).show();
-                } else {
-                    setCreateGroupAlert((res && res.message) || "Tạo nhóm thất bại.", "danger");
-                }
-            } catch (err) {
-                setCreateGroupAlert(err.message || "Không thể tạo nhóm.", "danger");
-            } finally {
-                dom.createGroupBtn.disabled = false;
-                dom.createGroupBtn.innerHTML = '<i class="bi bi-plus-circle me-1"></i>Tạo nhóm';
-            }
-        });
-
-        dom.groupForm.addEventListener("submit", async (e) => {
-            e.preventDefault();
-            setGroupAlert("", "");
-
-            const groupId = dom.groupSelect.value;
-            const subject = dom.groupSubject.value.trim();
-            const body = dom.groupBody.value.trim();
-
-            if (!groupId || !subject || !body) {
-                setGroupAlert("Vui lòng chọn nhóm, nhập tiêu đề và nội dung.", "warning");
-                return;
-            }
-
-            dom.sendGroupBtn.disabled = true;
-            dom.sendGroupBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Đang gửi...';
-
-            try {
-                const res = await window.WebmailAPI.sendGroupEmail(groupId, subject, body);
-                if (res && res.status === "success") {
-                    bootstrap.Modal.getOrCreateInstance(dom.groupModalEl).hide();
-                    dom.groupForm.reset();
-                    showActionToast(res.message || "Đã gửi thông báo nhóm thành công!");
-                    if (state.currentFolder === "sent") {
-                        loadFolder("sent", false);
-                    }
-                } else {
-                    setGroupAlert((res && res.message) || "Gửi thông báo nhóm thất bại.", "danger");
-                }
-            } catch (err) {
-                setGroupAlert(err.message || "Không thể gửi thông báo nhóm.", "danger");
-            } finally {
-                dom.sendGroupBtn.disabled = false;
-                dom.sendGroupBtn.innerHTML = '<i class="bi bi-broadcast me-1"></i>Phát thông báo nhóm';
-            }
-        });
-
         // Logout
         dom.logoutBtn.addEventListener("click", async () => {
-            if (wsClient) {
-                wsClient.disconnect();
-            }
+            if (wsClient) wsClient.disconnect();
             await window.WebmailAPI.logout();
             window.location.href = "login.html";
         });
-    }
-
-    function setGroupAlert(message, type) {
-        if (!message) {
-            dom.groupAlert.className = "alert d-none py-2 px-3 small";
-            dom.groupAlert.textContent = "";
-            return;
-        }
-        dom.groupAlert.className = `alert alert-${type || "danger"} py-2 px-3 small`;
-        dom.groupAlert.textContent = message;
-    }
-
-    function setCreateGroupAlert(message, type) {
-        if (!message) {
-            dom.createGroupAlert.className = "alert d-none py-2 px-3 small";
-            dom.createGroupAlert.textContent = "";
-            return;
-        }
-        dom.createGroupAlert.className = `alert alert-${type || "danger"} py-2 px-3 small`;
-        dom.createGroupAlert.textContent = message;
-    }
-
-    async function loadGroupsForModal(preselectGroupId) {
-        setGroupAlert("", "");
-        dom.groupSelect.innerHTML = '<option value="">Đang tải danh sách nhóm...</option>';
-        try {
-            const groups = await window.WebmailAPI.getGroups();
-            if (!Array.isArray(groups) || groups.length === 0) {
-                dom.groupSelect.innerHTML = '<option value="">Chưa có nhóm thông báo nào</option>';
-                return;
-            }
-            dom.groupSelect.innerHTML = groups.map((g) => {
-                const count = g.memberCount != null ? ` (${g.memberCount} thành viên)` : "";
-                return `<option value="${g.id}">${escapeHtml(g.name)}${escapeHtml(count)}</option>`;
-            }).join("");
-            if (preselectGroupId != null) {
-                dom.groupSelect.value = String(preselectGroupId);
-            }
-        } catch (err) {
-            dom.groupSelect.innerHTML = '<option value="">Lỗi tải danh sách nhóm</option>';
-            setGroupAlert(err.message || "Không thể tải danh sách nhóm.", "danger");
-        }
-    }
-
-    async function loadUsersForGroupModal() {
-        setCreateGroupAlert("", "");
-        dom.memberCheckboxList.innerHTML = '<div class="text-muted small">Đang tải danh sách thành viên...</div>';
-        try {
-            const users = await window.WebmailAPI.getUsers();
-            if (!Array.isArray(users) || users.length === 0) {
-                dom.memberCheckboxList.innerHTML = '<div class="text-muted small">Chưa có người dùng nào.</div>';
-                return;
-            }
-            dom.memberCheckboxList.innerHTML = users.map((u) => {
-                const roleBadge = String(u.role || "").toUpperCase() === "ADMIN"
-                    ? '<span class="badge text-bg-danger ms-1">ADMIN</span>'
-                    : "";
-                return `
-                    <div class="form-check py-1">
-                        <input class="form-check-input group-member-checkbox" type="checkbox" value="${u.id}" id="memberCheck_${u.id}" checked>
-                        <label class="form-check-label small" for="memberCheck_${u.id}">
-                            <span class="fw-medium">${escapeHtml(u.fullName)}</span>
-                            <span class="text-muted">(${escapeHtml(u.email)})</span>
-                            ${roleBadge}
-                        </label>
-                    </div>
-                `;
-            }).join("");
-        } catch (err) {
-            dom.memberCheckboxList.innerHTML = '<div class="text-danger small">Không thể tải danh sách thành viên.</div>';
-            setCreateGroupAlert(err.message || "Không thể tải danh sách thành viên.", "danger");
-        }
     }
 
     // =========================================================================
     // BOOTSTRAP APPLICATION
     // =========================================================================
     function init() {
-        state.user = loadCurrentUser();
+        try {
+            const raw = sessionStorage.getItem("webmail_user");
+            state.user = raw ? JSON.parse(raw) : null;
+        } catch (e) {
+            state.user = null;
+        }
+
         if (!state.user) {
             window.location.href = "login.html";
             return;
         }
 
-        renderUserHeader();
+        const name = state.user.fullName || state.user.email || "Người dùng";
+        dom.currentUserName.textContent = name;
+        dom.currentUserEmail.textContent = state.user.email || "";
+        dom.currentUserAvatar.textContent = getInitials(name);
+
+        const isAdmin = String(state.user.role || "").toUpperCase() === "ADMIN";
+        dom.currentUserRoleBadge.classList.toggle("d-none", !isAdmin);
+        dom.groupBroadcastBtn.classList.toggle("d-none", !isAdmin);
+
+        dom.modeIndicator.innerHTML = window.WebmailAPI.USE_MOCK
+            ? '<i class="bi bi-cpu text-primary"></i><span>Chế độ: Mock Data</span>'
+            : '<i class="bi bi-hdd-network text-success"></i><span>Chế độ: Live API</span>';
+
         bindEvents();
         loadFolder("inbox", false);
+        loadSidebarGroups();
+        loadContacts();
 
-        // Khởi tạo WebSocket Client
         wsClient = new window.WebmailSocketClient({
             onNewEmail: handleNewEmailNotification,
+            onGroupMessage: handleGroupMessageEvent,
+            onGroupTyping: handleGroupTypingEvent,
             onStatusChange: updateWsStatusUI
         });
         global.webmailSocket = wsClient;

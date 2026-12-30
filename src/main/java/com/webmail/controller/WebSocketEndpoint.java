@@ -2,8 +2,16 @@ package com.webmail.controller;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.webmail.dao.GroupDAOImpl;
+import com.webmail.dao.UserDAOImpl;
+import com.webmail.model.User;
 import com.webmail.notification.WebSocketSessionManager;
+import com.webmail.util.JsonUtil;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import javax.websocket.CloseReason;
 import javax.websocket.EndpointConfig;
 import javax.websocket.OnClose;
@@ -17,6 +25,8 @@ import javax.websocket.server.ServerEndpoint;
 public class WebSocketEndpoint {
 
     private final WebSocketSessionManager sessionManager = WebSocketSessionManager.getInstance();
+    private final GroupDAOImpl groupDAO = new GroupDAOImpl();
+    private final UserDAOImpl userDAO = new UserDAOImpl();
 
     @OnOpen
     public void onOpen(Session session, EndpointConfig config) {
@@ -45,12 +55,46 @@ public class WebSocketEndpoint {
         }
         try {
             JsonObject obj = JsonParser.parseString(trimmed).getAsJsonObject();
-            if (obj.has("type") && "PING".equalsIgnoreCase(obj.get("type").getAsString())) {
+            String type = obj.has("type") ? obj.get("type").getAsString() : "";
+            if ("PING".equalsIgnoreCase(type)) {
                 sendPong(session);
+            } else if ("TYPING".equalsIgnoreCase(type) && obj.has("groupId")) {
+                handleGroupTyping(session, obj.get("groupId").getAsInt());
             }
         } catch (Exception ignored) {
             // Bỏ qua các thông điệp không đúng định dạng
         }
+    }
+
+    private void handleGroupTyping(Session session, int groupId) {
+        Object userIdObj = session.getUserProperties().get(WebSocketConfigurator.USER_ID_KEY);
+        if (!(userIdObj instanceof Integer)) {
+            return;
+        }
+        int senderId = (Integer) userIdObj;
+        if (!groupDAO.isMember(groupId, senderId)) {
+            return;
+        }
+        User sender = userDAO.findById(senderId);
+        String fullName = (sender != null && sender.getFullName() != null) ? sender.getFullName() : "Thành viên";
+
+        List<Integer> memberIds = groupDAO.getGroupMemberIds(groupId);
+        List<Integer> others = new ArrayList<>();
+        for (Integer uid : memberIds) {
+            if (uid != null && uid != senderId) {
+                others.add(uid);
+            }
+        }
+        if (others.isEmpty()) {
+            return;
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("type", "GROUP_TYPING");
+        payload.put("groupId", groupId);
+        payload.put("userId", senderId);
+        payload.put("fullName", fullName);
+        sessionManager.sendToUsers(others, JsonUtil.toJson(payload));
     }
 
     @OnClose

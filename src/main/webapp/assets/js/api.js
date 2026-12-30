@@ -239,9 +239,9 @@
         },
 
         /**
-         * 3. Gửi thư mới: POST /api/send (hỗ trợ đính kèm tệp & ảnh qua multipart/form-data)
+         * 3. Gửi thư mới / Trả lời theo chuỗi: POST /api/send
          */
-        async sendEmail(recipientEmail, subject, body, attachments) {
+        async sendEmail(recipientEmail, subject, body, attachments, parentId) {
             const items = Array.isArray(attachments) ? attachments : [];
             if (USE_MOCK) {
                 await delay(200);
@@ -249,6 +249,7 @@
                 const created = {
                     id: ++nextMockId,
                     folder: "sent",
+                    parentId: parentId || null,
                     senderName: `Đến: ${recipientEmail}`,
                     senderEmail: recipientEmail,
                     fromName: user.fullName,
@@ -276,6 +277,9 @@
                 formData.append("recipientEmail", recipientEmail);
                 formData.append("subject", subject);
                 formData.append("body", body);
+                if (parentId != null) {
+                    formData.append("parentId", String(parentId));
+                }
                 items.forEach((item) => {
                     const fieldName = item.isImage ? "images" : "files";
                     formData.append(fieldName, item.file, item.file.name);
@@ -302,14 +306,75 @@
                 return data;
             }
 
+            const payload = { recipientEmail, subject, body };
+            if (parentId != null) {
+                payload.parentId = Number(parentId);
+            }
             return requestJson("/send", {
                 method: "POST",
-                body: JSON.stringify({ recipientEmail, subject, body })
+                body: JSON.stringify(payload)
             });
+        },
+
+        async getThread(emailId) {
+            if (USE_MOCK) {
+                const found = MOCK_EMAILS.find((m) => m.id === emailId);
+                return found ? [Object.assign({}, found)] : [];
+            }
+            return requestJson(`/thread?emailId=${encodeURIComponent(emailId)}`, { method: "GET" });
+        },
+
+        async getContacts() {
+            if (USE_MOCK) {
+                return MOCK_USERS.map((u) => ({
+                    id: u.id,
+                    fullName: u.fullName,
+                    email: u.email,
+                    role: u.role || "USER",
+                    online: true
+                }));
+            }
+            return requestJson("/contacts", { method: "GET" });
         },
 
         getAttachmentUrl(attachmentId, forceDownload) {
             return `${API_BASE}/attachment?id=${encodeURIComponent(attachmentId)}${forceDownload ? "&download=1" : ""}`;
+        },
+
+        async getGroupMessages(groupId) {
+            if (USE_MOCK) return [];
+            return requestJson(`/group-messages?groupId=${encodeURIComponent(groupId)}`, { method: "GET" });
+        },
+
+        async sendGroupChatMessage(groupId, content, file) {
+            if (USE_MOCK) {
+                return { status: "success", message: { id: Date.now(), groupId, content } };
+            }
+            if (file) {
+                const formData = new FormData();
+                formData.append("groupId", String(groupId));
+                formData.append("content", content || "");
+                formData.append("file", file, file.name);
+                const response = await fetch(API_BASE + "/group-messages", {
+                    method: "POST",
+                    credentials: "include",
+                    body: formData
+                });
+                let data = null;
+                try { data = await response.json(); } catch (e) { data = null; }
+                if (!response.ok) {
+                    throw new Error((data && data.message) || `Lỗi máy chủ (HTTP ${response.status})`);
+                }
+                return data;
+            }
+            return requestJson("/group-messages", {
+                method: "POST",
+                body: JSON.stringify({ groupId: Number(groupId), content })
+            });
+        },
+
+        getGroupAttachmentUrl(messageId, forceDownload) {
+            return `${API_BASE}/group-attachment?id=${encodeURIComponent(messageId)}${forceDownload ? "&download=1" : ""}`;
         },
 
         /**

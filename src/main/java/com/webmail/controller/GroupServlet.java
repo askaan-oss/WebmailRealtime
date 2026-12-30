@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.webmail.model.NotificationGroup;
 import com.webmail.model.User;
+import com.webmail.notification.WebSocketSessionManager;
 import com.webmail.service.EmailService;
 import com.webmail.util.JsonUtil;
 import java.io.IOException;
@@ -18,7 +19,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 
-@WebServlet(name = "GroupServlet", urlPatterns = {"/api/groups", "/api/send-group", "/api/users"})
+@WebServlet(name = "GroupServlet", urlPatterns = {"/api/groups", "/api/send-group", "/api/users", "/api/contacts"})
 public class GroupServlet extends HttpServlet {
     private final EmailService emailService = new EmailService();
 
@@ -34,25 +35,36 @@ public class GroupServlet extends HttpServlet {
         String path = req.getServletPath();
         if ("/api/users".equals(path)) {
             if (!"ADMIN".equalsIgnoreCase(currentUser.getRole())) {
-                JsonUtil.sendError(resp, HttpServletResponse.SC_FORBIDDEN, "403 Forbidden: Chỉ tài khoản ADMIN mới được xem danh sách thành viên.");
+                JsonUtil.sendError(resp, HttpServletResponse.SC_FORBIDDEN, "403 Forbidden: Chỉ tài khoản ADMIN mới được xem danh sách quản trị người dùng.");
                 return;
             }
-            List<User> users = emailService.getAllUsers();
-            List<Map<String, Object>> safeUsers = new ArrayList<>();
-            for (User u : users) {
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("id", u.getId());
-                item.put("fullName", u.getFullName());
-                item.put("email", u.getEmail());
-                item.put("role", u.getRole());
-                safeUsers.add(item);
-            }
-            JsonUtil.sendJson(resp, HttpServletResponse.SC_OK, safeUsers);
+            sendSafeUserList(resp);
             return;
         }
 
-        List<NotificationGroup> groups = emailService.getAllGroups();
+        if ("/api/contacts".equals(path)) {
+            sendSafeUserList(resp);
+            return;
+        }
+
+        List<NotificationGroup> groups = emailService.getGroupsForUser(currentUser);
         JsonUtil.sendJson(resp, HttpServletResponse.SC_OK, groups);
+    }
+
+    private void sendSafeUserList(HttpServletResponse resp) throws IOException {
+        List<User> users = emailService.getAllUsers();
+        WebSocketSessionManager wsManager = WebSocketSessionManager.getInstance();
+        List<Map<String, Object>> safeUsers = new ArrayList<>();
+        for (User u : users) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", u.getId());
+            item.put("fullName", u.getFullName());
+            item.put("email", u.getEmail());
+            item.put("role", u.getRole());
+            item.put("online", wsManager.isUserOnline(u.getId()));
+            safeUsers.add(item);
+        }
+        JsonUtil.sendJson(resp, HttpServletResponse.SC_OK, safeUsers);
     }
 
     @Override
@@ -64,15 +76,16 @@ public class GroupServlet extends HttpServlet {
             return;
         }
 
-        // Kiểm tra phân quyền ADMIN theo Đề tài 9
-        if (!"ADMIN".equalsIgnoreCase(currentUser.getRole())) {
-            JsonUtil.sendError(resp, HttpServletResponse.SC_FORBIDDEN, "403 Forbidden: Chỉ tài khoản ADMIN mới được thực hiện thao tác nhóm.");
+        String path = req.getServletPath();
+        if ("/api/groups".equals(path)) {
+            // Mọi người dùng đã đăng nhập đều có thể tạo Group Chat mới
+            handleCreateGroup(req, resp, currentUser);
             return;
         }
 
-        String path = req.getServletPath();
-        if ("/api/groups".equals(path)) {
-            handleCreateGroup(req, resp, currentUser);
+        // Phát thông báo kênh chính thức vào Inbox toàn nhóm: giữ chặt quyền ADMIN (Đề tài 9)
+        if (!"ADMIN".equalsIgnoreCase(currentUser.getRole())) {
+            JsonUtil.sendError(resp, HttpServletResponse.SC_FORBIDDEN, "403 Forbidden: Chỉ tài khoản ADMIN mới được phát thông báo chính thức theo nhóm.");
             return;
         }
 

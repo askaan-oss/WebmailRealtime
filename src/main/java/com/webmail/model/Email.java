@@ -7,6 +7,8 @@ import java.util.List;
 public class Email {
     private int id;
     private int senderId;
+    private Integer parentId;
+    private Integer threadId;
     private String senderName;
     private String senderEmail;
     private String subject;
@@ -23,6 +25,10 @@ public class Email {
     public void setId(int id) { this.id = id; }
     public int getSenderId() { return senderId; }
     public void setSenderId(int senderId) { this.senderId = senderId; }
+    public Integer getParentId() { return parentId; }
+    public void setParentId(Integer parentId) { this.parentId = parentId; }
+    public Integer getThreadId() { return threadId; }
+    public void setThreadId(Integer threadId) { this.threadId = threadId; }
     public String getSenderName() { return senderName; }
     public void setSenderName(String senderName) { this.senderName = senderName; }
     public String getSenderEmail() { return senderEmail; }

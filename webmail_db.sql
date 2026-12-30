@@ -2,6 +2,7 @@ CREATE DATABASE IF NOT EXISTS webmail_db CHARACTER SET utf8mb4 COLLATE utf8mb4_u
 USE webmail_db;
 
 -- Xóa bảng cũ theo thứ tự khóa ngoại (nếu chạy lại script từ đầu)
+DROP TABLE IF EXISTS group_messages;
 DROP TABLE IF EXISTS email_attachments;
 DROP TABLE IF EXISTS group_members;
 DROP TABLE IF EXISTS notification_groups;
@@ -19,14 +20,17 @@ CREATE TABLE users (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
--- 2. Bảng nội dung thư
+-- 2. Bảng nội dung thư (hỗ trợ chuỗi hội thoại Thread qua parent_id & thread_id)
 CREATE TABLE emails (
     id INT AUTO_INCREMENT PRIMARY KEY,
     sender_id INT NOT NULL,
+    parent_id INT NULL,
+    thread_id INT NULL,
     subject VARCHAR(255) NOT NULL,
     body TEXT NOT NULL,
     sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE
+    FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (parent_id) REFERENCES emails(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 -- 3. Bảng người nhận thư (chuẩn 3NF: tách riêng trạng thái đọc/sao/xóa cho từng người nhận)
@@ -72,6 +76,22 @@ CREATE TABLE email_attachments (
     is_image BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (email_id) REFERENCES emails(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- 7. Bảng tin nhắn phòng Chat nhóm 2 chiều (PurrChat v2)
+CREATE TABLE group_messages (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    group_id INT NOT NULL,
+    sender_id INT NOT NULL,
+    content TEXT NOT NULL,
+    attachment_name VARCHAR(255) NULL,
+    stored_name VARCHAR(255) NULL,
+    content_type VARCHAR(120) NULL,
+    file_size BIGINT DEFAULT 0,
+    is_image BOOLEAN NOT NULL DEFAULT FALSE,
+    sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (group_id) REFERENCES notification_groups(id) ON DELETE CASCADE,
+    FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- Dữ liệu mẫu tài khoản (mật khẩu mặc định đã xác thực jBCrypt: 123456)

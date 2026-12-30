@@ -56,7 +56,7 @@
         </header>
 
         <!-- Main 3-Column Workspace -->
-        <main class="mail-workspace">
+        <main id="mailWorkspace" class="mail-workspace">
             <!-- Column 1: Navigation Sidebar -->
             <aside class="mail-sidebar">
                 <button type="button" id="composeBtn" class="btn btn-primary compose-btn w-100 mb-2 shadow-sm" data-bs-toggle="modal" data-bs-target="#composeModal">
@@ -64,7 +64,7 @@
                 </button>
 
                 <button type="button" id="groupBroadcastBtn" class="btn btn-outline-danger btn-sm w-100 mb-3 fw-semibold d-none" data-bs-toggle="modal" data-bs-target="#groupModal">
-                    <i class="bi bi-megaphone-fill me-1"></i>Thông báo nhóm
+                    <i class="bi bi-megaphone-fill me-1"></i>Thông báo nhóm (ADMIN)
                 </button>
 
                 <nav class="folder-nav" aria-label="Thư mục email">
@@ -91,6 +91,19 @@
                     </button>
                 </nav>
 
+                <!-- Group Chats Section (Mọi User đều sử dụng được) -->
+                <div class="sidebar-groups-section mt-3 pt-3 border-top">
+                    <div class="d-flex align-items-center justify-content-between px-2 mb-2">
+                        <span class="x-small fw-bold text-uppercase text-muted">Nhóm chat</span>
+                        <button type="button" id="openCreateGroupBtn" class="btn btn-sm btn-link p-0 text-decoration-none x-small fw-semibold" data-bs-toggle="modal" data-bs-target="#createGroupModal" title="Tạo nhóm chat mới">
+                            <i class="bi bi-plus-circle me-1"></i>Tạo nhóm
+                        </button>
+                    </div>
+                    <div id="sidebarGroupList" class="folder-nav">
+                        <div class="x-small text-muted px-2">Đang tải nhóm...</div>
+                    </div>
+                </div>
+
                 <div class="sidebar-footer mt-auto pt-3 border-top">
                     <div id="modeIndicator" class="x-small text-muted d-flex align-items-center gap-1">
                         <i class="bi bi-cpu"></i>
@@ -100,7 +113,7 @@
             </aside>
 
             <!-- Column 2: Email List -->
-            <section class="mail-list-pane" aria-label="Danh sách thư">
+            <section id="mailListPane" class="mail-list-pane" aria-label="Danh sách thư">
                 <div class="pane-toolbar">
                     <div class="d-flex align-items-center gap-2">
                         <h2 id="folderTitle" class="h6 fw-bold mb-0">Hộp thư đến</h2>
@@ -116,15 +129,15 @@
                 </div>
             </section>
 
-            <!-- Column 3: Email Reading Pane -->
-            <section class="mail-detail-pane" aria-label="Nội dung chi tiết thư">
+            <!-- Column 3: Email Reading Pane (with Threading + Inline Quick Reply) -->
+            <section id="mailDetailPane" class="mail-detail-pane" aria-label="Nội dung chi tiết thư">
                 <!-- Empty State -->
                 <div id="detailEmptyState" class="detail-empty-state">
                     <div class="empty-illustration mb-3">
                         <i class="bi bi-envelope-open"></i>
                     </div>
                     <h3 class="h6 fw-semibold text-secondary mb-1">Chọn một thư để đọc</h3>
-                    <p class="small text-muted mb-0">Nội dung chi tiết và các thao tác nhanh sẽ hiển thị tại đây.</p>
+                    <p class="small text-muted mb-0">Nội dung chuỗi hội thoại, đính kèm và khung trả lời nhanh sẽ hiển thị tại đây.</p>
                 </div>
 
                 <!-- Email Detail Content -->
@@ -141,31 +154,69 @@
                                 <i class="bi bi-trash3 me-1"></i>Xóa
                             </button>
                         </div>
-                        <span id="detailReadStatus" class="badge text-bg-light border text-secondary">Đã đọc</span>
+                        <div class="d-flex align-items-center gap-2">
+                            <span id="detailThreadBadge" class="badge text-bg-primary-subtle text-primary border d-none">1 tin</span>
+                            <span id="detailReadStatus" class="badge text-bg-light border text-secondary">Đã đọc</span>
+                        </div>
                     </div>
 
-                    <div class="detail-scroll">
+                    <div id="detailScrollArea" class="detail-scroll">
                         <h1 id="detailSubject" class="h5 fw-bold mb-3"></h1>
 
-                        <div class="detail-meta mb-4 pb-3 border-bottom">
-                            <div id="detailAvatar" class="avatar-circle">A</div>
-                            <div class="flex-grow-1 min-w-0">
-                                <div class="d-flex align-items-baseline justify-content-between gap-2 flex-wrap">
-                                    <div>
-                                        <span id="detailSenderName" class="fw-semibold"></span>
-                                        <span id="detailSenderEmail" class="small text-muted ms-1"></span>
-                                    </div>
-                                    <time id="detailSentAt" class="x-small text-muted"></time>
-                                </div>
-                            </div>
-                        </div>
+                        <!-- Single / Thread Messages List -->
+                        <div id="detailThreadList" class="thread-list"></div>
 
-                        <div id="detailBody" class="detail-body"></div>
-
-                        <!-- Attachments & Inline Images -->
-                        <div id="detailAttachments" class="detail-attachments d-none mt-4 pt-3 border-top"></div>
+                        <!-- Legacy hidden anchors kept for compatibility -->
+                        <div id="detailAttachments" class="d-none"></div>
                     </div>
+
+                    <!-- Inline Quick Reply Box -->
+                    <form id="quickReplyForm" class="quick-reply-box" novalidate>
+                        <div id="quickReplyAttachments" class="d-flex flex-wrap gap-1 mb-2 d-none"></div>
+                        <div class="d-flex align-items-end gap-2">
+                            <input type="file" id="quickReplyFileInput" class="d-none" multiple>
+                            <button type="button" id="quickReplyAttachBtn" class="btn btn-sm btn-light border" title="Đính kèm tệp hoặc ảnh">
+                                <i class="bi bi-paperclip"></i>
+                            </button>
+                            <textarea id="quickReplyInput" class="form-control form-control-sm" rows="2" placeholder="Trả lời nhanh tại đây... (Ctrl+V để dán ảnh, Ctrl+Enter để gửi)"></textarea>
+                            <button type="submit" id="quickReplySendBtn" class="btn btn-sm btn-primary px-3 fw-semibold flex-shrink-0">
+                                <i class="bi bi-send-fill me-1"></i>Gửi
+                            </button>
+                        </div>
+                    </form>
                 </article>
+            </section>
+
+            <!-- Group Chat 2-Way Pane (Spans Columns 2 & 3 when active) -->
+            <section id="groupChatPane" class="group-chat-pane d-none" aria-label="Phòng chat nhóm">
+                <div class="pane-toolbar px-3">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <span class="chat-group-icon"><i class="bi bi-hash"></i></span>
+                        <div class="min-w-0">
+                            <h2 id="chatGroupName" class="h6 fw-bold mb-0 text-truncate">General</h2>
+                            <div id="chatGroupDesc" class="x-small text-muted text-truncate">Kênh chat nhóm</div>
+                        </div>
+                    </div>
+                    <span id="chatGroupMemberBadge" class="badge rounded-pill text-bg-light border text-secondary">0 thành viên</span>
+                </div>
+
+                <div id="chatMessagesContainer" class="chat-messages-scroll"></div>
+
+                <div id="chatTypingIndicator" class="chat-typing-bar x-small text-muted px-3"></div>
+
+                <form id="chatForm" class="chat-input-bar" novalidate>
+                    <div id="chatAttachmentPreview" class="d-none mb-2"></div>
+                    <div class="d-flex align-items-center gap-2">
+                        <input type="file" id="chatFileInput" class="d-none">
+                        <button type="button" id="chatFileBtn" class="btn btn-sm btn-light border" title="Gửi tệp hoặc ảnh (tối đa 25 MB)">
+                            <i class="bi bi-paperclip"></i>
+                        </button>
+                        <input type="text" id="chatInput" class="form-control form-control-sm" placeholder="Nhập tin nhắn nhóm... (Enter để gửi, Ctrl+V để dán ảnh)" autocomplete="off">
+                        <button type="submit" id="chatSendBtn" class="btn btn-sm btn-primary px-3 fw-semibold">
+                            <i class="bi bi-send-fill me-1"></i>Gửi
+                        </button>
+                    </div>
+                </form>
             </section>
         </main>
     </div>
@@ -184,9 +235,10 @@
                     <div class="modal-body">
                         <div id="composeAlert" class="alert d-none py-2 px-3 small" role="alert"></div>
 
-                        <div class="mb-3">
-                            <label for="recipientEmail" class="form-label small fw-medium">Người nhận (Email)</label>
-                            <input type="email" class="form-control" id="recipientEmail" name="recipientEmail" placeholder="user2@webmail.com" required>
+                        <div class="mb-3 position-relative">
+                            <label for="recipientEmail" class="form-label small fw-medium">Người nhận (Email — hỗ trợ nhiều email cách nhau bằng dấu phẩy)</label>
+                            <input type="text" class="form-control" id="recipientEmail" name="recipientEmail" placeholder="user2@webmail.com, user3@webmail.com" autocomplete="off" required>
+                            <div id="recipientSuggestions" class="contact-suggestions d-none shadow-sm"></div>
                         </div>
 
                         <div class="mb-3">
@@ -196,7 +248,7 @@
 
                         <div class="mb-3">
                             <label for="emailBody" class="form-label small fw-medium">Nội dung</label>
-                            <textarea class="form-control" id="emailBody" name="body" rows="6" placeholder="Viết nội dung thư tại đây..." required></textarea>
+                            <textarea class="form-control" id="emailBody" name="body" rows="6" placeholder="Viết nội dung thư tại đây... (có thể Ctrl+V để dán ảnh chụp màn hình)" required></textarea>
                         </div>
 
                         <!-- Attachment Toolbar (Files & Images) -->
@@ -320,6 +372,51 @@
                         </div>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create Group Chat Modal (Mọi User đều sử dụng được) -->
+    <div class="modal fade" id="createGroupModal" tabindex="-1" aria-labelledby="createGroupModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header bg-light">
+                    <h5 class="modal-title fs-6 fw-bold" id="createGroupModalLabel">
+                        <i class="bi bi-people-fill me-2 text-primary"></i>Tạo nhóm chat mới
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+                </div>
+                <form id="userCreateGroupForm" novalidate>
+                    <div class="modal-body">
+                        <div id="userCreateGroupAlert" class="alert d-none py-2 px-3 small" role="alert"></div>
+
+                        <div class="mb-3">
+                            <label for="userNewGroupName" class="form-label small fw-medium">Tên nhóm chat</label>
+                            <input type="text" class="form-control" id="userNewGroupName" placeholder="Ví dụ: Nhóm Đồ Án, Phòng IT..." required>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="userNewGroupDesc" class="form-label small fw-medium">Mô tả (tùy chọn)</label>
+                            <input type="text" class="form-control" id="userNewGroupDesc" placeholder="Trao đổi công việc hàng ngày...">
+                        </div>
+
+                        <div class="mb-0">
+                            <div class="d-flex align-items-center justify-content-between mb-1">
+                                <label class="form-label small fw-medium mb-0">Chọn thành viên</label>
+                                <button type="button" id="userSelectAllMembersBtn" class="btn btn-link btn-sm p-0 text-decoration-none">Chọn tất cả</button>
+                            </div>
+                            <div id="userMemberCheckboxList" class="border rounded p-2 bg-light" style="max-height: 190px; overflow-y: auto;">
+                                <div class="text-muted small">Đang tải danh bạ...</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Hủy</button>
+                        <button type="submit" id="userCreateGroupBtn" class="btn btn-sm btn-primary px-4 fw-semibold">
+                            <i class="bi bi-plus-circle me-1"></i>Tạo nhóm chat
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     </div>
