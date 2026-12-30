@@ -178,7 +178,24 @@ public class EmailService {
             }
         }
         String cleanDesc = (description != null) ? description.trim() : "";
-        return groupDAO.createGroup(name.trim(), cleanDesc, creator.getId(), members);
+        int groupId = groupDAO.createGroup(name.trim(), cleanDesc, creator.getId(), members);
+
+        // Đẩy thông báo GROUP_CREATED cho các thành viên khác đang online
+        List<Integer> others = new ArrayList<>();
+        for (Integer uid : members) {
+            if (uid != null && uid != creator.getId()) {
+                others.add(uid);
+            }
+        }
+        if (!others.isEmpty()) {
+            Map<String, Object> wsPayload = new LinkedHashMap<>();
+            wsPayload.put("type", "GROUP_CREATED");
+            wsPayload.put("groupId", groupId);
+            wsPayload.put("groupName", name.trim());
+            wsPayload.put("createdByName", creator.getFullName());
+            WebSocketSessionManager.getInstance().sendToUsers(others, JsonUtil.toJson(wsPayload));
+        }
+        return groupId;
     }
 
     public List<GroupMessage> getGroupMessages(int groupId, User user) {
@@ -220,10 +237,12 @@ public class EmailService {
         GroupMessage saved = groupDAO.saveGroupMessage(msg);
 
         // Đẩy tin nhắn chat nhóm real-time qua WebSocket tới tất cả thành viên online
+        NotificationGroup group = groupDAO.findGroupById(groupId);
         List<Integer> memberIds = groupDAO.getGroupMemberIds(groupId);
         Map<String, Object> wsPayload = new LinkedHashMap<>();
         wsPayload.put("type", "GROUP_MESSAGE");
         wsPayload.put("groupId", groupId);
+        wsPayload.put("groupName", group != null ? group.getName() : ("Nhóm " + groupId));
         wsPayload.put("message", saved);
         WebSocketSessionManager.getInstance().sendToUsers(memberIds, JsonUtil.toJson(wsPayload));
 

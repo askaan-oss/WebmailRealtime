@@ -967,30 +967,49 @@
         if (!payload || !payload.message) return;
         const msg = payload.message;
         const gid = Number(payload.groupId || msg.groupId);
+        const isCurrentRoom = state.viewMode === "chat" && state.activeGroupId === gid;
 
-        if (state.viewMode === "chat" && state.activeGroupId === gid) {
+        // Nếu nhóm mới chưa có trong sidebar, nạp lại danh sách nhóm
+        if (!state.groups.some((g) => g.id === gid)) {
+            loadSidebarGroups();
+        }
+
+        if (isCurrentRoom) {
             if (!state.groupMessages.some((m) => m.id === msg.id)) {
                 state.groupMessages.push(msg);
                 renderGroupMessages();
             }
             dom.chatTypingIndicator.textContent = "";
-            return;
-        }
-
-        // Nếu đang ở màn hình khác: tăng badge nhóm + bật Toast (nếu không phải mình gửi)
-        if (msg.senderId !== state.user.id) {
+        } else if (msg.senderId !== state.user.id) {
             state.groupUnreadCounts[gid] = (state.groupUnreadCounts[gid] || 0) + 1;
             renderSidebarGroups();
+        }
 
+        // Luôn bật Popup Toast khi nhận tin nhắn nhóm từ người khác (kể cả đang mở phòng chat)
+        if (msg.senderId !== state.user.id) {
             const group = state.groups.find((g) => g.id === gid);
+            const gName = payload.groupName || (group ? group.name : "Nhóm " + gid);
             state.lastToastEmailId = null;
             state.lastToastGroupId = gid;
-            dom.toastSender.textContent = `#${group ? group.name : "Nhóm " + gid} · ${msg.senderName || "Thành viên"}`;
+            dom.toastSender.textContent = `#${gName} · ${msg.senderName || "Thành viên"}`;
             dom.toastSubject.textContent = "Tin nhắn nhóm mới";
             dom.toastPreview.textContent = msg.content || (msg.attachmentName ? `[Đính kèm: ${msg.attachmentName}]` : "");
             dom.toastTime.textContent = formatShortTime(msg.sentAt) || "Vừa xong";
             bootstrap.Toast.getOrCreateInstance(dom.notificationToastEl).show();
         }
+    }
+
+    function handleGroupCreatedEvent(payload) {
+        if (!payload || payload.groupId == null) return;
+        loadSidebarGroups();
+        const gid = Number(payload.groupId);
+        state.lastToastEmailId = null;
+        state.lastToastGroupId = gid;
+        dom.toastSender.textContent = payload.createdByName || "Nhóm trưởng";
+        dom.toastSubject.textContent = `Nhóm mới: #${payload.groupName || gid}`;
+        dom.toastPreview.textContent = "Bạn vừa được thêm vào phòng chat nhóm mới. Bấm để mở ngay!";
+        dom.toastTime.textContent = "Vừa xong";
+        bootstrap.Toast.getOrCreateInstance(dom.notificationToastEl).show();
     }
 
     function handleGroupTypingEvent(payload) {
@@ -1619,6 +1638,7 @@
             onNewEmail: handleNewEmailNotification,
             onGroupMessage: handleGroupMessageEvent,
             onGroupTyping: handleGroupTypingEvent,
+            onGroupCreated: handleGroupCreatedEvent,
             onGroupDeleted: handleGroupDeletedEvent,
             onStatusChange: updateWsStatusUI
         });

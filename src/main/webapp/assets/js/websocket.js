@@ -31,6 +31,7 @@
             this.onNewEmail = typeof opts.onNewEmail === "function" ? opts.onNewEmail : function () {};
             this.onGroupMessage = typeof opts.onGroupMessage === "function" ? opts.onGroupMessage : function () {};
             this.onGroupTyping = typeof opts.onGroupTyping === "function" ? opts.onGroupTyping : function () {};
+            this.onGroupCreated = typeof opts.onGroupCreated === "function" ? opts.onGroupCreated : function () {};
             this.onGroupDeleted = typeof opts.onGroupDeleted === "function" ? opts.onGroupDeleted : function () {};
             this.onStatusChange = typeof opts.onStatusChange === "function" ? opts.onStatusChange : function () {};
 
@@ -134,6 +135,8 @@
                 this.onGroupMessage(payload);
             } else if (payload && payload.type === "GROUP_TYPING") {
                 this.onGroupTyping(payload);
+            } else if (payload && payload.type === "GROUP_CREATED") {
+                this.onGroupCreated(payload);
             } else if (payload && payload.type === "GROUP_DELETED") {
                 this.onGroupDeleted(payload);
             }
