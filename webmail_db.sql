@@ -2,6 +2,7 @@ CREATE DATABASE IF NOT EXISTS webmail_db CHARACTER SET utf8mb4 COLLATE utf8mb4_u
 USE webmail_db;
 
 -- Xóa bảng cũ theo thứ tự khóa ngoại (nếu chạy lại script từ đầu)
+DROP TABLE IF EXISTS user_notifications;
 DROP TABLE IF EXISTS group_messages;
 DROP TABLE IF EXISTS email_attachments;
 DROP TABLE IF EXISTS group_members;
@@ -59,6 +60,7 @@ CREATE TABLE notification_groups (
 CREATE TABLE group_members (
     group_id INT NOT NULL,
     user_id INT NOT NULL,
+    last_read_message_id INT NOT NULL DEFAULT 0,
     joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (group_id, user_id),
     FOREIGN KEY (group_id) REFERENCES notification_groups(id) ON DELETE CASCADE,
@@ -92,6 +94,19 @@ CREATE TABLE group_messages (
     sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (group_id) REFERENCES notification_groups(id) ON DELETE CASCADE,
     FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- 8. Bảng lưu lịch sử thông báo người dùng (Trung tâm Thông báo)
+CREATE TABLE user_notifications (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    type VARCHAR(40) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    message VARCHAR(500) NOT NULL,
+    ref_id INT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- Dữ liệu mẫu tài khoản (mật khẩu mặc định đã xác thực jBCrypt: 123456)

@@ -3,6 +3,7 @@ package com.webmail.service;
 import com.webmail.dao.AttachmentDAOImpl;
 import com.webmail.dao.EmailDAOImpl;
 import com.webmail.dao.GroupDAOImpl;
+import com.webmail.dao.NotificationDAOImpl;
 import com.webmail.dao.UserDAOImpl;
 import com.webmail.model.Email;
 import com.webmail.model.EmailAttachment;
@@ -10,6 +11,7 @@ import com.webmail.model.EmailNotificationDTO;
 import com.webmail.model.GroupMessage;
 import com.webmail.model.NotificationGroup;
 import com.webmail.model.User;
+import com.webmail.model.UserNotification;
 import com.webmail.notification.NotificationSender;
 import com.webmail.notification.WebSocketNotificationSender;
 import com.webmail.notification.WebSocketSessionManager;
@@ -30,17 +32,19 @@ public class EmailService {
     private final EmailDAOImpl emailDAO;
     private final GroupDAOImpl groupDAO;
     private final AttachmentDAOImpl attachmentDAO;
+    private final NotificationDAOImpl notificationDAO;
     private final NotificationSender notificationSender;
 
     public EmailService() {
-        this(new UserDAOImpl(), new EmailDAOImpl(), new GroupDAOImpl(), new AttachmentDAOImpl(), new WebSocketNotificationSender());
+        this(new UserDAOImpl(), new EmailDAOImpl(), new GroupDAOImpl(), new AttachmentDAOImpl(), new NotificationDAOImpl(), new WebSocketNotificationSender());
     }
 
-    public EmailService(UserDAOImpl userDAO, EmailDAOImpl emailDAO, GroupDAOImpl groupDAO, AttachmentDAOImpl attachmentDAO, NotificationSender notificationSender) {
+    public EmailService(UserDAOImpl userDAO, EmailDAOImpl emailDAO, GroupDAOImpl groupDAO, AttachmentDAOImpl attachmentDAO, NotificationDAOImpl notificationDAO, NotificationSender notificationSender) {
         this.userDAO = userDAO;
         this.emailDAO = emailDAO;
         this.groupDAO = groupDAO;
         this.attachmentDAO = attachmentDAO;
+        this.notificationDAO = notificationDAO;
         this.notificationSender = notificationSender;
     }
 
@@ -107,6 +111,13 @@ public class EmailService {
             previewBody = "[Đính kèm " + attachments.size() + " tệp] " + previewBody;
         }
         EmailNotificationDTO dto = buildNotification(emailId, sender, subject.trim(), previewBody);
+        notificationDAO.saveNotificationsForUsers(
+                recipientIds,
+                "NEW_EMAIL",
+                sender.getFullName() + ": " + subject.trim(),
+                dto.getPreview(),
+                emailId
+        );
         notificationSender.sendToGroup(recipientIds, dto);
         return emailId;
     }
@@ -141,6 +152,13 @@ public class EmailService {
         }
 
         EmailNotificationDTO dto = buildNotification(emailId, sender, subject.trim(), body.trim());
+        notificationDAO.saveNotificationsForUsers(
+                targetIds,
+                "NEW_EMAIL",
+                "[Thông báo nhóm] " + sender.getFullName() + ": " + subject.trim(),
+                dto.getPreview(),
+                emailId
+        );
         notificationSender.sendToGroup(targetIds, dto);
         return emailId;
     }
@@ -152,7 +170,7 @@ public class EmailService {
     public List<NotificationGroup> getGroupsForUser(User user) {
         if (user == null) return new ArrayList<>();
         if ("ADMIN".equalsIgnoreCase(user.getRole())) {
-            return groupDAO.getAllGroups();
+            return groupDAO.getAllGroupsForUser(user.getId());
         }
         return groupDAO.getGroupsForUser(user.getId());
     }
@@ -188,6 +206,13 @@ public class EmailService {
             }
         }
         if (!others.isEmpty()) {
+            notificationDAO.saveNotificationsForUsers(
+                    others,
+                    "GROUP_CREATED",
+                    "Nhóm chat mới: #" + name.trim(),
+                    creator.getFullName() + " đã thêm bạn vào nhóm chat này.",
+                    groupId
+            );
             Map<String, Object> wsPayload = new LinkedHashMap<>();
             wsPayload.put("type", "GROUP_CREATED");
             wsPayload.put("groupId", groupId);
@@ -205,7 +230,9 @@ public class EmailService {
         if (!"ADMIN".equalsIgnoreCase(user.getRole()) && !groupDAO.isMember(groupId, user.getId())) {
             throw new SecurityException("Bạn không phải thành viên của nhóm này.");
         }
-        return groupDAO.getGroupMessages(groupId, 100);
+        List<GroupMessage> messages = groupDAO.getGroupMessages(groupId, 100);
+        groupDAO.markGroupRead(groupId, user.getId());
+        return messages;
     }
 
     public GroupMessage sendGroupChatMessage(User sender, int groupId, String content, EmailAttachment attachment) {
@@ -235,14 +262,36 @@ public class EmailService {
         }
 
         GroupMessage saved = groupDAO.saveGroupMessage(msg);
+        groupDAO.markGroupRead(groupId, sender.getId());
 
         // Đẩy tin nhắn chat nhóm real-time qua WebSocket tới tất cả thành viên online
         NotificationGroup group = groupDAO.findGroupById(groupId);
+        String groupName = group != null ? group.getName() : ("Nhóm " + groupId);
         List<Integer> memberIds = groupDAO.getGroupMemberIds(groupId);
+
+        List<Integer> otherMembers = new ArrayList<>();
+        for (Integer uid : memberIds) {
+            if (uid != null && uid != sender.getId()) {
+                otherMembers.add(uid);
+            }
+        }
+        if (!otherMembers.isEmpty()) {
+            String notifBody = !cleanContent.isEmpty()
+                    ? cleanContent
+                    : (attachment != null ? "[Đính kèm: " + attachment.getFileName() + "]" : "Tin nhắn mới");
+            notificationDAO.saveNotificationsForUsers(
+                    otherMembers,
+                    "GROUP_MESSAGE",
+                    "#" + groupName + " · " + sender.getFullName(),
+                    notifBody,
+                    groupId
+            );
+        }
+
         Map<String, Object> wsPayload = new LinkedHashMap<>();
         wsPayload.put("type", "GROUP_MESSAGE");
         wsPayload.put("groupId", groupId);
-        wsPayload.put("groupName", group != null ? group.getName() : ("Nhóm " + groupId));
+        wsPayload.put("groupName", groupName);
         wsPayload.put("message", saved);
         WebSocketSessionManager.getInstance().sendToUsers(memberIds, JsonUtil.toJson(wsPayload));
 
@@ -276,12 +325,43 @@ public class EmailService {
             throw new IllegalStateException("Không thể xóa nhóm. Vui lòng thử lại.");
         }
 
+        List<Integer> otherMembers = new ArrayList<>();
+        for (Integer uid : memberIds) {
+            if (uid != null && uid != actor.getId()) {
+                otherMembers.add(uid);
+            }
+        }
+        if (!otherMembers.isEmpty()) {
+            notificationDAO.saveNotificationsForUsers(
+                    otherMembers,
+                    "GROUP_DELETED",
+                    "Nhóm #" + group.getName() + " đã bị giải tán",
+                    actor.getFullName() + " đã xóa nhóm chat này.",
+                    groupId
+            );
+        }
+
         Map<String, Object> wsPayload = new LinkedHashMap<>();
         wsPayload.put("type", "GROUP_DELETED");
         wsPayload.put("groupId", groupId);
         wsPayload.put("groupName", group.getName());
         wsPayload.put("deletedBy", actor.getFullName());
         WebSocketSessionManager.getInstance().sendToUsers(memberIds, JsonUtil.toJson(wsPayload));
+    }
+
+    public Map<String, Object> getUserNotifications(int userId) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("unreadCount", notificationDAO.countUnread(userId));
+        data.put("items", notificationDAO.getRecentByUserId(userId, 30));
+        return data;
+    }
+
+    public void markNotificationsRead(int userId, String action, Integer notificationId) {
+        if ("read_all".equalsIgnoreCase(action)) {
+            notificationDAO.markAllAsRead(userId);
+        } else if (notificationId != null) {
+            notificationDAO.markAsRead(notificationId, userId);
+        }
     }
 
     public void leaveGroup(User actor, int groupId) {

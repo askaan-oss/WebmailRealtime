@@ -99,11 +99,16 @@ public class DatabaseInitializer implements ServletContextListener {
                     "CREATE TABLE IF NOT EXISTS group_members ("
                     + "group_id INT NOT NULL, "
                     + "user_id INT NOT NULL, "
+                    + "last_read_message_id INT NOT NULL DEFAULT 0, "
                     + "joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
                     + "PRIMARY KEY (group_id, user_id), "
                     + "FOREIGN KEY (group_id) REFERENCES notification_groups(id) ON DELETE CASCADE, "
                     + "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
                     + ") ENGINE=InnoDB");
+
+            if (!columnExists(conn, "group_members", "last_read_message_id")) {
+                st.executeUpdate("ALTER TABLE group_members ADD COLUMN last_read_message_id INT NOT NULL DEFAULT 0 AFTER user_id");
+            }
 
             st.executeUpdate(
                     "CREATE TABLE IF NOT EXISTS email_attachments ("
@@ -132,6 +137,19 @@ public class DatabaseInitializer implements ServletContextListener {
                     + "sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
                     + "FOREIGN KEY (group_id) REFERENCES notification_groups(id) ON DELETE CASCADE, "
                     + "FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE"
+                    + ") ENGINE=InnoDB");
+
+            st.executeUpdate(
+                    "CREATE TABLE IF NOT EXISTS user_notifications ("
+                    + "id INT AUTO_INCREMENT PRIMARY KEY, "
+                    + "user_id INT NOT NULL, "
+                    + "type VARCHAR(40) NOT NULL, "
+                    + "title VARCHAR(255) NOT NULL, "
+                    + "message VARCHAR(500) NOT NULL, "
+                    + "ref_id INT NULL, "
+                    + "is_read BOOLEAN NOT NULL DEFAULT FALSE, "
+                    + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
+                    + "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
                     + ") ENGINE=InnoDB");
 
             // Nạp dữ liệu mẫu nếu bảng users đang rỗng

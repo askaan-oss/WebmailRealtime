@@ -37,10 +37,38 @@ public class GroupDAOImpl {
         return groups;
     }
 
+    public List<NotificationGroup> getAllGroupsForUser(int userId) {
+        List<NotificationGroup> groups = new ArrayList<>();
+        String sql = "SELECT g.id, g.name, g.description, g.created_by, g.created_at, "
+                + "(SELECT COUNT(*) FROM group_members gm2 WHERE gm2.group_id = g.id) AS member_count, "
+                + "(SELECT COUNT(*) FROM group_messages msg "
+                + " WHERE msg.group_id = g.id AND msg.sender_id <> ? "
+                + " AND msg.id > COALESCE(gm_self.last_read_message_id, 0)) AS unread_count "
+                + "FROM notification_groups g "
+                + "LEFT JOIN group_members gm_self ON g.id = gm_self.group_id AND gm_self.user_id = ? "
+                + "ORDER BY g.id ASC";
+        try (Connection conn = DBContext.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, userId);
+            ps.setInt(2, userId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    groups.add(mapGroupWithUnread(rs));
+                }
+            }
+        } catch (SQLException e) {
+            System.err.println("[GroupDAOImpl] getAllGroupsForUser error: " + e.getMessage());
+        }
+        return groups;
+    }
+
     public List<NotificationGroup> getGroupsForUser(int userId) {
         List<NotificationGroup> groups = new ArrayList<>();
         String sql = "SELECT g.id, g.name, g.description, g.created_by, g.created_at, "
-                + "(SELECT COUNT(*) FROM group_members gm2 WHERE gm2.group_id = g.id) AS member_count "
+                + "(SELECT COUNT(*) FROM group_members gm2 WHERE gm2.group_id = g.id) AS member_count, "
+                + "(SELECT COUNT(*) FROM group_messages msg "
+                + " WHERE msg.group_id = g.id AND msg.sender_id <> ? "
+                + " AND msg.id > COALESCE(gm.last_read_message_id, 0)) AS unread_count "
                 + "FROM notification_groups g "
                 + "INNER JOIN group_members gm ON g.id = gm.group_id "
                 + "WHERE gm.user_id = ? "
@@ -48,15 +76,37 @@ public class GroupDAOImpl {
         try (Connection conn = DBContext.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, userId);
+            ps.setInt(2, userId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    groups.add(mapGroup(rs));
+                    groups.add(mapGroupWithUnread(rs));
                 }
             }
         } catch (SQLException e) {
             System.err.println("[GroupDAOImpl] getGroupsForUser error: " + e.getMessage());
         }
         return groups;
+    }
+
+    private NotificationGroup mapGroupWithUnread(ResultSet rs) throws SQLException {
+        NotificationGroup g = mapGroup(rs);
+        g.setUnreadCount(rs.getInt("unread_count"));
+        return g;
+    }
+
+    public void markGroupRead(int groupId, int userId) {
+        String sql = "UPDATE group_members SET last_read_message_id = "
+                + "COALESCE((SELECT MAX(id) FROM group_messages WHERE group_id = ?), 0) "
+                + "WHERE group_id = ? AND user_id = ?";
+        try (Connection conn = DBContext.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, groupId);
+            ps.setInt(2, groupId);
+            ps.setInt(3, userId);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            System.err.println("[GroupDAOImpl] markGroupRead error: " + e.getMessage());
+        }
     }
 
     private NotificationGroup mapGroup(ResultSet rs) throws SQLException {

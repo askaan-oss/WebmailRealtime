@@ -35,6 +35,8 @@
         activeGroupId: null,
         groupMessages: [],
         groupUnreadCounts: {},
+        notifications: [],
+        notifUnreadCount: 0,
         chatPendingFile: null,
         lastTypingSentAt: 0,
         typingClearTimer: null
@@ -50,6 +52,10 @@
         searchInput: document.getElementById("searchInput"),
         wsStatusBadge: document.getElementById("wsStatusBadge"),
         wsStatusText: document.getElementById("wsStatusText"),
+        notifBellBtn: document.getElementById("notifBellBtn"),
+        notifBellBadge: document.getElementById("notifBellBadge"),
+        notifListContainer: document.getElementById("notifListContainer"),
+        markAllNotifReadBtn: document.getElementById("markAllNotifReadBtn"),
         currentUserAvatar: document.getElementById("currentUserAvatar"),
         currentUserName: document.getElementById("currentUserName"),
         currentUserRoleBadge: document.getElementById("currentUserRoleBadge"),
@@ -60,6 +66,7 @@
 
         folderBtns: document.querySelectorAll(".folder-btn[data-folder]"),
         inboxUnreadBadge: document.getElementById("inboxUnreadBadge"),
+        groupsTotalUnreadBadge: document.getElementById("groupsTotalUnreadBadge"),
         sidebarGroupList: document.getElementById("sidebarGroupList"),
         folderTitle: document.getElementById("folderTitle"),
         folderCount: document.getElementById("folderCount"),
@@ -243,15 +250,67 @@
         }
     }
 
+    function formatUnreadBadge(count) {
+        const n = Number(count) || 0;
+        if (n <= 0) return "";
+        return n > 5 ? "5+" : String(n);
+    }
+
     function updateInboxUnreadBadge(count) {
         state.inboxUnreadCount = Math.max(0, count);
         if (state.inboxUnreadCount > 0) {
-            dom.inboxUnreadBadge.textContent = state.inboxUnreadCount;
+            dom.inboxUnreadBadge.textContent = formatUnreadBadge(state.inboxUnreadCount);
             dom.inboxUnreadBadge.classList.remove("d-none");
         } else {
             dom.inboxUnreadBadge.textContent = "0";
             dom.inboxUnreadBadge.classList.add("d-none");
         }
+    }
+
+    // =========================================================================
+    // NOTIFICATION CENTER (BELL HISTORY)
+    // =========================================================================
+    async function loadNotifications() {
+        try {
+            const data = await window.WebmailAPI.getNotifications();
+            state.notifUnreadCount = (data && data.unreadCount) || 0;
+            state.notifications = (data && Array.isArray(data.items)) ? data.items : [];
+            renderNotificationCenter();
+        } catch (e) {
+            // ignore silently
+        }
+    }
+
+    function renderNotificationCenter() {
+        if (state.notifUnreadCount > 0) {
+            dom.notifBellBadge.textContent = formatUnreadBadge(state.notifUnreadCount);
+            dom.notifBellBadge.classList.remove("d-none");
+        } else {
+            dom.notifBellBadge.textContent = "0";
+            dom.notifBellBadge.classList.add("d-none");
+        }
+
+        if (state.notifications.length === 0) {
+            dom.notifListContainer.innerHTML = '<div class="text-center py-4 text-muted x-small">Chưa có thông báo nào</div>';
+            return;
+        }
+
+        dom.notifListContainer.innerHTML = state.notifications.map((n) => {
+            const icon = n.type === "NEW_EMAIL"
+                ? "bi-envelope-fill"
+                : (n.type === "GROUP_MESSAGE" ? "bi-chat-dots-fill" : "bi-people-fill");
+            return `
+                <div class="notif-item ${n.isRead ? "" : "unread"}" data-notif-id="${n.id}" data-notif-type="${escapeHtml(n.type)}" data-notif-ref="${n.refId != null ? n.refId : ""}">
+                    <span class="notif-item-icon"><i class="bi ${icon}"></i></span>
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="small ${n.isRead ? "fw-medium" : "fw-bold"} text-dark text-truncate">${escapeHtml(n.title)}</div>
+                        <div class="x-small text-muted text-truncate">${escapeHtml(n.message)}</div>
+                        <div class="x-small text-muted mt-1">${escapeHtml(formatShortTime(n.createdAt))}</div>
+                    </div>
+                    ${n.isRead ? "" : '<span class="unread-dot mt-2"></span>'}
+                </div>
+            `;
+        }).join("");
     }
 
     // =========================================================================
@@ -759,6 +818,14 @@
         try {
             const groups = await window.WebmailAPI.getGroups();
             state.groups = Array.isArray(groups) ? groups : [];
+            // Đồng bộ số tin nhắn chưa đọc bền vững từ server
+            state.groups.forEach((g) => {
+                if (state.viewMode === "chat" && state.activeGroupId === g.id) {
+                    state.groupUnreadCounts[g.id] = 0;
+                } else {
+                    state.groupUnreadCounts[g.id] = Number(g.unreadCount) || 0;
+                }
+            });
             renderSidebarGroups();
         } catch (e) {
             dom.sidebarGroupList.innerHTML = '<div class="x-small text-muted px-2">Không tải được nhóm</div>';
@@ -766,21 +833,30 @@
     }
 
     function renderSidebarGroups() {
+        const totalGroupUnread = state.groups.reduce((sum, g) => sum + (Number(state.groupUnreadCounts[g.id]) || 0), 0);
+        if (totalGroupUnread > 0) {
+            dom.groupsTotalUnreadBadge.textContent = formatUnreadBadge(totalGroupUnread);
+            dom.groupsTotalUnreadBadge.classList.remove("d-none");
+        } else {
+            dom.groupsTotalUnreadBadge.textContent = "0";
+            dom.groupsTotalUnreadBadge.classList.add("d-none");
+        }
+
         if (state.groups.length === 0) {
             dom.sidebarGroupList.innerHTML = '<div class="x-small text-muted px-2">Chưa có nhóm nào</div>';
             return;
         }
         dom.sidebarGroupList.innerHTML = state.groups.map((g) => {
             const isActive = state.viewMode === "chat" && state.activeGroupId === g.id;
-            const unread = state.groupUnreadCounts[g.id] || 0;
+            const unread = Number(state.groupUnreadCounts[g.id]) || 0;
             return `
-                <button type="button" class="folder-btn ${isActive ? "active" : ""}" data-group-id="${g.id}">
+                <button type="button" class="folder-btn ${isActive ? "active" : ""} ${unread > 0 ? "has-unread" : ""}" data-group-id="${g.id}">
                     <span class="d-flex align-items-center gap-2 min-w-0">
                         <i class="bi bi-hash"></i>
                         <span class="text-truncate">${escapeHtml(g.name)}</span>
                     </span>
                     ${unread > 0
-                        ? `<span class="badge rounded-pill text-bg-danger">${unread}</span>`
+                        ? `<span class="badge rounded-pill text-bg-danger">${formatUnreadBadge(unread)}</span>`
                         : `<span class="x-small text-muted">${g.memberCount || 0}</span>`}
                 </button>
             `;
@@ -844,21 +920,15 @@
                 `;
             }
         }
+        const textPart = m.content ? `<div class="chat-bubble-text">${escapeHtml(m.content)}</div>` : "";
         return `
             <div class="chat-row ${isMine ? "mine" : "theirs"} ${isGrouped ? "chat-grouped" : ""}" data-msg-id="${m.id}">
                 ${isGrouped
                     ? '<div class="chat-avatar-spacer"></div>'
                     : `<div class="avatar-circle avatar-sm">${escapeHtml(getInitials(m.senderName || m.senderEmail))}</div>`}
                 <div class="min-w-0">
-                    ${isGrouped ? "" : `
-                        <div class="chat-bubble-meta">
-                            ${isMine ? "Bạn" : escapeHtml(m.senderName || m.senderEmail)} · ${escapeHtml(formatShortTime(m.sentAt))}
-                        </div>
-                    `}
-                    <div class="chat-bubble">
-                        ${m.content ? escapeHtml(m.content) : ""}
-                        ${attHtml}
-                    </div>
+                    ${isGrouped ? "" : `<div class="chat-bubble-meta">${isMine ? "Bạn" : escapeHtml(m.senderName || m.senderEmail)} · ${escapeHtml(formatShortTime(m.sentAt))}</div>`}
+                    <div class="chat-bubble">${textPart}${attHtml}</div>
                 </div>
             </div>
         `;
@@ -961,6 +1031,7 @@
         dom.toastPreview.textContent = payload.preview || incoming.body;
         dom.toastTime.textContent = formatShortTime(incoming.sentAt) || "Vừa xong";
         bootstrap.Toast.getOrCreateInstance(dom.notificationToastEl).show();
+        loadNotifications();
     }
 
     function handleGroupMessageEvent(payload) {
@@ -996,12 +1067,14 @@
             dom.toastPreview.textContent = msg.content || (msg.attachmentName ? `[Đính kèm: ${msg.attachmentName}]` : "");
             dom.toastTime.textContent = formatShortTime(msg.sentAt) || "Vừa xong";
             bootstrap.Toast.getOrCreateInstance(dom.notificationToastEl).show();
+            loadNotifications();
         }
     }
 
     function handleGroupCreatedEvent(payload) {
         if (!payload || payload.groupId == null) return;
         loadSidebarGroups();
+        loadNotifications();
         const gid = Number(payload.groupId);
         state.lastToastEmailId = null;
         state.lastToastGroupId = gid;
@@ -1576,6 +1649,40 @@
             }
         });
 
+        // Notification Bell Center Events
+        dom.notifBellBtn.addEventListener("click", () => {
+            loadNotifications();
+        });
+        dom.markAllNotifReadBtn.addEventListener("click", async () => {
+            await window.WebmailAPI.markNotificationsRead("read_all", null);
+            state.notifUnreadCount = 0;
+            state.notifications.forEach((n) => { n.isRead = true; });
+            renderNotificationCenter();
+        });
+        dom.notifListContainer.addEventListener("click", async (e) => {
+            const item = e.target.closest(".notif-item");
+            if (!item) return;
+            const notifId = Number(item.dataset.notifId);
+            const type = item.dataset.notifType;
+            const refId = item.dataset.notifRef ? Number(item.dataset.notifRef) : null;
+
+            const found = state.notifications.find((n) => n.id === notifId);
+            if (found && !found.isRead) {
+                found.isRead = true;
+                state.notifUnreadCount = Math.max(0, state.notifUnreadCount - 1);
+                renderNotificationCenter();
+                window.WebmailAPI.markNotificationsRead("read", notifId).catch(() => {});
+            }
+
+            bootstrap.Dropdown.getOrCreateInstance(dom.notifBellBtn).hide();
+            if (type === "NEW_EMAIL") {
+                await loadFolder("inbox", false);
+                if (refId != null) selectEmail(refId);
+            } else if ((type === "GROUP_MESSAGE" || type === "GROUP_CREATED") && refId != null) {
+                switchToChatMode(refId);
+            }
+        });
+
         // Toast click -> jump to Inbox email OR Group Chat room
         dom.toastClickTarget.addEventListener("click", async () => {
             bootstrap.Toast.getOrCreateInstance(dom.notificationToastEl).hide();
@@ -1633,6 +1740,7 @@
         loadFolder("inbox", false);
         loadSidebarGroups();
         loadContacts();
+        loadNotifications();
 
         wsClient = new window.WebmailSocketClient({
             onNewEmail: handleNewEmailNotification,

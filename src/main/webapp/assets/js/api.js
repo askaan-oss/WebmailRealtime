@@ -391,6 +391,23 @@
             return requestJson(`/group-members?groupId=${encodeURIComponent(groupId)}`, { method: "DELETE" });
         },
 
+        async getNotifications() {
+            if (USE_MOCK) {
+                return { unreadCount: 0, items: [] };
+            }
+            return requestJson("/notifications", { method: "GET" });
+        },
+
+        async markNotificationsRead(action, id) {
+            if (USE_MOCK) {
+                return { status: "success" };
+            }
+            return requestJson("/notifications", {
+                method: "POST",
+                body: JSON.stringify({ action, id })
+            });
+        },
+
         /**
          * 4. Cập nhật trạng thái thư: POST /api/read
          * action: "read" | "star" | "delete"

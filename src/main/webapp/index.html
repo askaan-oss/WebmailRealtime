@@ -37,6 +37,23 @@
                     <span id="wsStatusText">Đang kết nối...</span>
                 </span>
 
+                <!-- Notification Bell Center -->
+                <div class="dropdown">
+                    <button type="button" id="notifBellBtn" class="btn btn-sm btn-light border position-relative notif-bell-btn" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" title="Trung tâm Thông báo">
+                        <i class="bi bi-bell-fill text-secondary"></i>
+                        <span id="notifBellBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill text-bg-danger d-none">0</span>
+                    </button>
+                    <div id="notifDropdown" class="dropdown-menu dropdown-menu-end shadow-lg border-0 p-0 notif-dropdown-menu">
+                        <div class="notif-dropdown-header">
+                            <span class="small fw-bold"><i class="bi bi-bell me-1 text-primary"></i>Thông báo</span>
+                            <button type="button" id="markAllNotifReadBtn" class="btn btn-link btn-sm p-0 text-decoration-none x-small">Đánh dấu đã đọc</button>
+                        </div>
+                        <div id="notifListContainer" class="notif-list-scroll">
+                            <div class="text-center py-4 text-muted x-small">Chưa có thông báo nào</div>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="user-chip">
                     <div id="currentUserAvatar" class="avatar-circle avatar-sm">U</div>
                     <div class="d-none d-md-block lh-sm">
@@ -94,7 +111,10 @@
                 <!-- Group Chats Section (Mọi User đều sử dụng được) -->
                 <div class="sidebar-groups-section mt-3 pt-3 border-top">
                     <div class="d-flex align-items-center justify-content-between px-2 mb-2">
-                        <span class="x-small fw-bold text-uppercase text-muted">Nhóm chat</span>
+                        <span class="d-flex align-items-center gap-1">
+                            <span class="x-small fw-bold text-uppercase text-muted">Nhóm chat</span>
+                            <span id="groupsTotalUnreadBadge" class="badge rounded-pill text-bg-danger d-none" style="font-size: 0.65rem;">0</span>
+                        </span>
                         <button type="button" id="openCreateGroupBtn" class="btn btn-sm btn-link p-0 text-decoration-none x-small fw-semibold" data-bs-toggle="modal" data-bs-target="#createGroupModal" title="Tạo nhóm chat mới">
                             <i class="bi bi-plus-circle me-1"></i>Tạo nhóm
                         </button>

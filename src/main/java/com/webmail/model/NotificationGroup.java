@@ -8,6 +8,7 @@ public class NotificationGroup {
     private String description;
     private int createdBy;
     private int memberCount;
+    private int unreadCount;
     private Timestamp createdAt;
 
     public NotificationGroup() {}
@@ -22,6 +23,8 @@ public class NotificationGroup {
     public void setCreatedBy(int createdBy) { this.createdBy = createdBy; }
     public int getMemberCount() { return memberCount; }
     public void setMemberCount(int memberCount) { this.memberCount = memberCount; }
+    public int getUnreadCount() { return unreadCount; }
+    public void setUnreadCount(int unreadCount) { this.unreadCount = unreadCount; }
     public Timestamp getCreatedAt() { return createdAt; }
     public void setCreatedAt(Timestamp createdAt) { this.createdAt = createdAt; }
 }
