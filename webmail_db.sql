@@ -97,7 +97,10 @@ CREATE TABLE group_messages (
 -- Dữ liệu mẫu tài khoản (mật khẩu mặc định đã xác thực jBCrypt: 123456)
 INSERT INTO users (email, password_hash, full_name, role) VALUES
 ('user1@webmail.com', '$2a$10$pxSew7WYctE/SEjjKZuUpO1kWZC88uYeRjfWpQbH2epk3u3gKuqES', 'Nguyễn Văn A', 'ADMIN'),
-('user2@webmail.com', '$2a$10$pxSew7WYctE/SEjjKZuUpO1kWZC88uYeRjfWpQbH2epk3u3gKuqES', 'Trần Thị B', 'USER');
+('user2@webmail.com', '$2a$10$pxSew7WYctE/SEjjKZuUpO1kWZC88uYeRjfWpQbH2epk3u3gKuqES', 'Trần Thị B', 'USER'),
+('user3@webmail.com', '$2a$10$pxSew7WYctE/SEjjKZuUpO1kWZC88uYeRjfWpQbH2epk3u3gKuqES', 'Lê Minh Cường', 'USER'),
+('user4@webmail.com', '$2a$10$pxSew7WYctE/SEjjKZuUpO1kWZC88uYeRjfWpQbH2epk3u3gKuqES', 'Phạm Thu Hà', 'USER'),
+('user5@webmail.com', '$2a$10$pxSew7WYctE/SEjjKZuUpO1kWZC88uYeRjfWpQbH2epk3u3gKuqES', 'Hoàng Quốc Bảo', 'USER');
 
 -- Dữ liệu mẫu kênh nhóm thông báo
 INSERT INTO notification_groups (name, description, created_by) VALUES
@@ -105,7 +108,10 @@ INSERT INTO notification_groups (name, description, created_by) VALUES
 
 INSERT INTO group_members (group_id, user_id) VALUES
 (1, 1),
-(1, 2);
+(1, 2),
+(1, 3),
+(1, 4),
+(1, 5);
 
 -- Dữ liệu mẫu email ban đầu
 INSERT INTO emails (sender_id, subject, body) VALUES

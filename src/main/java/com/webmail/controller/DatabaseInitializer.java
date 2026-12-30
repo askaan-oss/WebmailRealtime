@@ -146,14 +146,17 @@ public class DatabaseInitializer implements ServletContextListener {
                 st.executeUpdate(
                         "INSERT INTO users (email, password_hash, full_name, role) VALUES "
                         + "('user1@webmail.com', '" + DEFAULT_HASH_123456 + "', 'Nguyễn Văn A', 'ADMIN'), "
-                        + "('user2@webmail.com', '" + DEFAULT_HASH_123456 + "', 'Trần Thị B', 'USER')");
+                        + "('user2@webmail.com', '" + DEFAULT_HASH_123456 + "', 'Trần Thị B', 'USER'), "
+                        + "('user3@webmail.com', '" + DEFAULT_HASH_123456 + "', 'Lê Minh Cường', 'USER'), "
+                        + "('user4@webmail.com', '" + DEFAULT_HASH_123456 + "', 'Phạm Thu Hà', 'USER'), "
+                        + "('user5@webmail.com', '" + DEFAULT_HASH_123456 + "', 'Hoàng Quốc Bảo', 'USER')");
 
                 st.executeUpdate(
                         "INSERT IGNORE INTO notification_groups (name, description, created_by) VALUES "
                         + "('General', 'Kênh thông báo chung toàn hệ thống', 1)");
 
                 st.executeUpdate(
-                        "INSERT IGNORE INTO group_members (group_id, user_id) VALUES (1, 1), (1, 2)");
+                        "INSERT IGNORE INTO group_members (group_id, user_id) VALUES (1, 1), (1, 2), (1, 3), (1, 4), (1, 5)");
 
                 st.executeUpdate(
                         "INSERT INTO emails (sender_id, subject, body) VALUES "

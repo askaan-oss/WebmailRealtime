@@ -951,41 +951,66 @@
     // =========================================================================
     // GROUP MODALS (ADMIN + USER CREATE GROUP)
     // =========================================================================
+    function renderUserCheckboxesHtml(containerEl, users, preservedUncheckedIds) {
+        if (!Array.isArray(users) || users.length === 0) {
+            containerEl.innerHTML = '<div class="text-muted small">Chưa có người dùng nào.</div>';
+            return;
+        }
+        const uncheckedSet = preservedUncheckedIds || new Set();
+        containerEl.innerHTML = users.map((u) => {
+            const isSelf = u.id === state.user.id;
+            const checkedAttr = (isSelf || !uncheckedSet.has(u.id)) ? "checked" : "";
+            const roleBadge = String(u.role || "").toUpperCase() === "ADMIN" ? '<span class="badge text-bg-danger ms-1">ADMIN</span>' : "";
+            return `
+                <div class="form-check py-1">
+                    <input class="form-check-input group-member-checkbox" type="checkbox" value="${u.id}" id="chk_${containerEl.id}_${u.id}" ${checkedAttr} ${isSelf ? "disabled" : ""}>
+                    <label class="form-check-label small" for="chk_${containerEl.id}_${u.id}">
+                        <span class="${u.online ? "online-dot" : "offline-dot"} me-1"></span>
+                        <span class="fw-medium">${escapeHtml(u.fullName)}</span>
+                        <span class="text-muted">(${escapeHtml(u.email)})</span>
+                        ${isSelf ? '<span class="badge text-bg-light border text-secondary ms-1">Bạn</span>' : ""}
+                        ${roleBadge}
+                    </label>
+                </div>
+            `;
+        }).join("");
+    }
+
     async function populateUserCheckboxes(containerEl, alertEl) {
         setAlert(alertEl, "", "");
-        containerEl.innerHTML = '<div class="text-muted small">Đang tải danh bạ...</div>';
+        const hasCache = Array.isArray(state.contacts) && state.contacts.length > 0;
+        if (hasCache) {
+            // Hiển thị tức thì từ danh bạ đã tải sẵn (0ms), rồi cập nhật ngầm
+            renderUserCheckboxesHtml(containerEl, state.contacts);
+        } else {
+            containerEl.innerHTML = '<div class="text-muted small"><span class="spinner-border spinner-border-sm me-1"></span>Đang tải danh bạ...</div>';
+        }
+
         try {
             const users = await window.WebmailAPI.getContacts();
             state.contacts = Array.isArray(users) ? users : [];
-            if (state.contacts.length === 0) {
-                containerEl.innerHTML = '<div class="text-muted small">Chưa có người dùng nào.</div>';
-                return;
-            }
-            containerEl.innerHTML = state.contacts.map((u) => {
-                const isSelf = u.id === state.user.id;
-                const roleBadge = String(u.role || "").toUpperCase() === "ADMIN" ? '<span class="badge text-bg-danger ms-1">ADMIN</span>' : "";
-                return `
-                    <div class="form-check py-1">
-                        <input class="form-check-input group-member-checkbox" type="checkbox" value="${u.id}" id="chk_${containerEl.id}_${u.id}" checked ${isSelf ? "disabled" : ""}>
-                        <label class="form-check-label small" for="chk_${containerEl.id}_${u.id}">
-                            <span class="${u.online ? "online-dot" : "offline-dot"} me-1"></span>
-                            <span class="fw-medium">${escapeHtml(u.fullName)}</span>
-                            <span class="text-muted">(${escapeHtml(u.email)})</span>
-                            ${isSelf ? '<span class="badge text-bg-light border text-secondary ms-1">Bạn</span>' : ""}
-                            ${roleBadge}
-                        </label>
-                    </div>
-                `;
-            }).join("");
+            const uncheckedIds = new Set();
+            containerEl.querySelectorAll(".group-member-checkbox:not(:checked)").forEach((cb) => {
+                uncheckedIds.add(Number(cb.value));
+            });
+            renderUserCheckboxesHtml(containerEl, state.contacts, hasCache ? uncheckedIds : null);
         } catch (err) {
-            containerEl.innerHTML = '<div class="text-danger small">Không thể tải danh sách thành viên.</div>';
-            setAlert(alertEl, err.message || "Không thể tải danh sách thành viên.", "danger");
+            if (!hasCache) {
+                containerEl.innerHTML = '<div class="text-danger small">Không thể tải danh sách thành viên.</div>';
+                setAlert(alertEl, err.message || "Không thể tải danh sách thành viên.", "danger");
+            }
         }
     }
 
     async function loadGroupsForAdminModal(preselectGroupId) {
         setAlert(dom.groupAlert, "", "");
-        dom.groupSelect.innerHTML = '<option value="">Đang tải danh sách nhóm...</option>';
+        const hasCache = Array.isArray(state.groups) && state.groups.length > 0;
+        if (hasCache) {
+            dom.groupSelect.innerHTML = state.groups.map((g) => `<option value="${g.id}">${escapeHtml(g.name)} (${g.memberCount || 0} thành viên)</option>`).join("");
+            if (preselectGroupId != null) dom.groupSelect.value = String(preselectGroupId);
+        } else {
+            dom.groupSelect.innerHTML = '<option value="">Đang tải danh sách nhóm...</option>';
+        }
         try {
             const groups = await window.WebmailAPI.getGroups();
             state.groups = Array.isArray(groups) ? groups : [];
@@ -994,13 +1019,16 @@
                 dom.groupSelect.innerHTML = '<option value="">Chưa có nhóm nào</option>';
                 return;
             }
+            const currentVal = preselectGroupId != null ? String(preselectGroupId) : dom.groupSelect.value;
             dom.groupSelect.innerHTML = state.groups.map((g) => `<option value="${g.id}">${escapeHtml(g.name)} (${g.memberCount || 0} thành viên)</option>`).join("");
-            if (preselectGroupId != null) {
-                dom.groupSelect.value = String(preselectGroupId);
+            if (currentVal) {
+                dom.groupSelect.value = currentVal;
             }
         } catch (err) {
-            dom.groupSelect.innerHTML = '<option value="">Lỗi tải danh sách nhóm</option>';
-            setAlert(dom.groupAlert, err.message || "Không thể tải danh sách nhóm.", "danger");
+            if (!hasCache) {
+                dom.groupSelect.innerHTML = '<option value="">Lỗi tải danh sách nhóm</option>';
+                setAlert(dom.groupAlert, err.message || "Không thể tải danh sách nhóm.", "danger");
+            }
         }
     }
 
