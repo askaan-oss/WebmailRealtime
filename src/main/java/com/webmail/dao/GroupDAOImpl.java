@@ -85,6 +85,49 @@ public class GroupDAOImpl {
         }
     }
 
+    public NotificationGroup findGroupById(int groupId) {
+        String sql = "SELECT g.id, g.name, g.description, g.created_by, g.created_at, "
+                + "(SELECT COUNT(*) FROM group_members gm WHERE gm.group_id = g.id) AS member_count "
+                + "FROM notification_groups g WHERE g.id = ? LIMIT 1";
+        try (Connection conn = DBContext.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, groupId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapGroup(rs);
+                }
+            }
+        } catch (SQLException e) {
+            System.err.println("[GroupDAOImpl] findGroupById error: " + e.getMessage());
+        }
+        return null;
+    }
+
+    public boolean deleteGroup(int groupId) {
+        String sql = "DELETE FROM notification_groups WHERE id = ?";
+        try (Connection conn = DBContext.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, groupId);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            System.err.println("[GroupDAOImpl] deleteGroup error: " + e.getMessage());
+            return false;
+        }
+    }
+
+    public boolean removeMember(int groupId, int userId) {
+        String sql = "DELETE FROM group_members WHERE group_id = ? AND user_id = ?";
+        try (Connection conn = DBContext.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, groupId);
+            ps.setInt(2, userId);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            System.err.println("[GroupDAOImpl] removeMember error: " + e.getMessage());
+            return false;
+        }
+    }
+
     public List<Integer> getGroupMemberIds(int groupId) {
         List<Integer> memberIds = new ArrayList<>();
         String sql = "SELECT user_id FROM group_members WHERE group_id = ?";

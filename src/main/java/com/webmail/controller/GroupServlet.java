@@ -19,7 +19,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 
-@WebServlet(name = "GroupServlet", urlPatterns = {"/api/groups", "/api/send-group", "/api/users", "/api/contacts"})
+@WebServlet(name = "GroupServlet", urlPatterns = {"/api/groups", "/api/send-group", "/api/users", "/api/contacts", "/api/group-members"})
 public class GroupServlet extends HttpServlet {
     private final EmailService emailService = new EmailService();
 
@@ -147,6 +147,46 @@ public class GroupServlet extends HttpServlet {
             JsonUtil.sendError(resp, HttpServletResponse.SC_BAD_REQUEST, e.getMessage());
         } catch (Exception e) {
             JsonUtil.sendError(resp, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Lỗi gửi thông báo nhóm: " + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void doDelete(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+        HttpSession session = req.getSession(false);
+        User currentUser = (session != null) ? (User) session.getAttribute("user") : null;
+        if (currentUser == null) {
+            JsonUtil.sendError(resp, HttpServletResponse.SC_UNAUTHORIZED, "Vui lòng đăng nhập.");
+            return;
+        }
+
+        String path = req.getServletPath();
+        String idParam = "/api/group-members".equals(path) ? req.getParameter("groupId") : req.getParameter("id");
+        int groupId;
+        try {
+            groupId = Integer.parseInt(idParam);
+        } catch (NumberFormatException e) {
+            JsonUtil.sendError(resp, HttpServletResponse.SC_BAD_REQUEST, "Mã nhóm không hợp lệ.");
+            return;
+        }
+
+        try {
+            Map<String, Object> result = new LinkedHashMap<>();
+            if ("/api/group-members".equals(path)) {
+                emailService.leaveGroup(currentUser, groupId);
+                result.put("status", "success");
+                result.put("message", "Đã rời khỏi nhóm chat.");
+            } else {
+                emailService.deleteGroup(currentUser, groupId);
+                result.put("status", "success");
+                result.put("message", "Đã xóa nhóm chat thành công.");
+            }
+            JsonUtil.sendJson(resp, HttpServletResponse.SC_OK, result);
+        } catch (SecurityException e) {
+            JsonUtil.sendError(resp, HttpServletResponse.SC_FORBIDDEN, e.getMessage());
+        } catch (IllegalArgumentException e) {
+            JsonUtil.sendError(resp, HttpServletResponse.SC_BAD_REQUEST, e.getMessage());
+        } catch (Exception e) {
+            JsonUtil.sendError(resp, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, "Lỗi xử lý nhóm: " + e.getMessage());
         }
     }
 }

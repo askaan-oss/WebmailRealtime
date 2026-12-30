@@ -78,6 +78,7 @@
         detailDeleteBtn: document.getElementById("detailDeleteBtn"),
 
         quickReplyForm: document.getElementById("quickReplyForm"),
+        quickReplyTarget: document.getElementById("quickReplyTarget"),
         quickReplyInput: document.getElementById("quickReplyInput"),
         quickReplyAttachBtn: document.getElementById("quickReplyAttachBtn"),
         quickReplyFileInput: document.getElementById("quickReplyFileInput"),
@@ -87,7 +88,10 @@
         // Group Chat 2-way
         chatGroupName: document.getElementById("chatGroupName"),
         chatGroupDesc: document.getElementById("chatGroupDesc"),
+        chatOwnerBadge: document.getElementById("chatOwnerBadge"),
         chatGroupMemberBadge: document.getElementById("chatGroupMemberBadge"),
+        leaveGroupBtn: document.getElementById("leaveGroupBtn"),
+        deleteGroupBtn: document.getElementById("deleteGroupBtn"),
         chatMessagesContainer: document.getElementById("chatMessagesContainer"),
         chatTypingIndicator: document.getElementById("chatTypingIndicator"),
         chatForm: document.getElementById("chatForm"),
@@ -589,26 +593,52 @@
         dom.detailThreadList.innerHTML = items.map((msg, idx) => {
             const isLatest = idx === items.length - 1;
             const isMe = msg.senderId === state.user.id;
+            const cardClasses = [
+                "thread-card",
+                isMe ? "thread-mine" : "",
+                isLatest ? "thread-latest" : ""
+            ].filter(Boolean).join(" ");
             return `
-                <div class="thread-card ${isLatest ? "thread-latest" : ""}">
-                    <div class="detail-meta mb-2 pb-2 border-bottom">
+                <div class="${cardClasses}">
+                    <div class="thread-card-header">
                         <div class="avatar-circle avatar-sm">${escapeHtml(getInitials(msg.senderName || msg.senderEmail))}</div>
                         <div class="flex-grow-1 min-w-0">
-                            <div class="d-flex align-items-baseline justify-content-between gap-2 flex-wrap">
-                                <div>
+                            <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                                <div class="min-w-0">
                                     <span class="fw-semibold small">${escapeHtml(msg.senderName || "Không rõ")}</span>
-                                    ${isMe ? '<span class="badge text-bg-light border text-primary ms-1 x-small">Bạn</span>' : ""}
+                                    ${isMe ? '<span class="badge text-bg-primary ms-1 x-small">Bạn</span>' : ""}
                                     <span class="x-small text-muted ms-1">${msg.senderEmail ? `&lt;${escapeHtml(msg.senderEmail)}&gt;` : ""}</span>
                                 </div>
-                                <time class="x-small text-muted">${escapeHtml(msg.sentAt || "")}</time>
+                                <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                                    ${items.length > 1 ? `<span class="thread-index-pill">#${idx + 1}</span>` : ""}
+                                    <time class="x-small text-muted">${escapeHtml(msg.sentAt || "")}</time>
+                                </div>
                             </div>
                         </div>
                     </div>
-                    <div class="detail-body">${escapeHtml(msg.body || "")}</div>
-                    ${buildAttachmentsHtml(msg.attachments)}
+                    <div class="thread-card-body">
+                        <div class="detail-body">${escapeHtml(msg.body || "")}</div>
+                        ${buildAttachmentsHtml(msg.attachments)}
+                    </div>
                 </div>
             `;
         }).join("");
+
+        // Cập nhật dòng tiêu đề "Trả lời nhanh tới: ..."
+        const latestMsg = items[items.length - 1];
+        let targetName = latestMsg.senderName || latestMsg.senderEmail || "";
+        let targetEmail = latestMsg.senderEmail || "";
+        if (latestMsg.senderId === state.user.id) {
+            const other = [...items].reverse().find((m) => m.senderId !== state.user.id);
+            if (other) {
+                targetName = other.senderName || other.senderEmail;
+                targetEmail = other.senderEmail || "";
+            } else if (email.senderEmail) {
+                targetName = email.senderName || email.senderEmail;
+                targetEmail = email.senderEmail;
+            }
+        }
+        dom.quickReplyTarget.innerHTML = `<i class="bi bi-reply-fill text-primary me-1"></i>Trả lời nhanh tới: <span class="text-dark">${escapeHtml(targetName)}</span> ${targetEmail ? `<span class="text-muted fw-normal">&lt;${escapeHtml(targetEmail)}&gt;</span>` : ""}`;
 
         dom.detailScrollArea.scrollTop = dom.detailScrollArea.scrollHeight;
     }
@@ -757,11 +787,31 @@
         }).join("");
     }
 
+    function formatDateDividerLabel(timestamp) {
+        if (!timestamp) return "Hôm nay";
+        const match = String(timestamp).match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (!match) return "Hôm nay";
+        const [, year, month, day] = match;
+        const now = new Date();
+        if (now.getFullYear() === Number(year) && now.getMonth() + 1 === Number(month) && now.getDate() === Number(day)) {
+            return "Hôm nay";
+        }
+        return `${day}/${month}/${year}`;
+    }
+
     async function loadGroupChat(groupId) {
         const group = state.groups.find((g) => g.id === groupId);
         dom.chatGroupName.textContent = group ? group.name : `Nhóm #${groupId}`;
         dom.chatGroupDesc.textContent = (group && group.description) || "Phòng chat nhóm 2 chiều thời gian thực";
         dom.chatGroupMemberBadge.textContent = `${(group && group.memberCount) || 0} thành viên`;
+
+        const isGeneral = group && String(group.name || "").toLowerCase() === "general";
+        const isOwner = group && group.createdBy === state.user.id;
+        const isAdmin = String(state.user.role || "").toUpperCase() === "ADMIN";
+
+        dom.chatOwnerBadge.classList.toggle("d-none", !isOwner);
+        dom.deleteGroupBtn.classList.toggle("d-none", isGeneral || (!isOwner && !isAdmin));
+        dom.leaveGroupBtn.classList.toggle("d-none", isGeneral || isOwner);
 
         dom.chatMessagesContainer.innerHTML = `
             <div class="text-center py-5 text-muted small">
@@ -777,7 +827,7 @@
         }
     }
 
-    function buildChatMessageHtml(m) {
+    function buildChatMessageHtml(m, isGrouped) {
         const isMine = m.senderId === state.user.id;
         let attHtml = "";
         if (m.attachmentName) {
@@ -795,12 +845,16 @@
             }
         }
         return `
-            <div class="chat-row ${isMine ? "mine" : "theirs"}" data-msg-id="${m.id}">
-                <div class="avatar-circle avatar-sm">${escapeHtml(getInitials(m.senderName || m.senderEmail))}</div>
+            <div class="chat-row ${isMine ? "mine" : "theirs"} ${isGrouped ? "chat-grouped" : ""}" data-msg-id="${m.id}">
+                ${isGrouped
+                    ? '<div class="chat-avatar-spacer"></div>'
+                    : `<div class="avatar-circle avatar-sm">${escapeHtml(getInitials(m.senderName || m.senderEmail))}</div>`}
                 <div class="min-w-0">
-                    <div class="chat-bubble-meta">
-                        ${isMine ? "Bạn" : escapeHtml(m.senderName || m.senderEmail)} · ${escapeHtml(formatShortTime(m.sentAt))}
-                    </div>
+                    ${isGrouped ? "" : `
+                        <div class="chat-bubble-meta">
+                            ${isMine ? "Bạn" : escapeHtml(m.senderName || m.senderEmail)} · ${escapeHtml(formatShortTime(m.sentAt))}
+                        </div>
+                    `}
                     <div class="chat-bubble">
                         ${m.content ? escapeHtml(m.content) : ""}
                         ${attHtml}
@@ -813,14 +867,34 @@
     function renderGroupMessages() {
         if (state.groupMessages.length === 0) {
             dom.chatMessagesContainer.innerHTML = `
-                <div class="text-center py-5 text-muted small">
-                    <i class="bi bi-chat-dots fs-2 d-block mb-2 opacity-50"></i>
-                    Chưa có tin nhắn nào. Hãy bắt đầu cuộc trò chuyện!
+                <div class="chat-stream-inner">
+                    <div class="text-center py-5 text-muted small">
+                        <i class="bi bi-chat-dots fs-2 d-block mb-2 opacity-50"></i>
+                        Chưa có tin nhắn nào. Hãy bắt đầu cuộc trò chuyện!
+                    </div>
                 </div>
             `;
             return;
         }
-        dom.chatMessagesContainer.innerHTML = state.groupMessages.map(buildChatMessageHtml).join("");
+        let html = '<div class="chat-stream-inner">';
+        let lastDateLabel = null;
+        let lastSenderId = null;
+
+        state.groupMessages.forEach((m) => {
+            const dateLabel = formatDateDividerLabel(m.sentAt);
+            const isNewDate = dateLabel !== lastDateLabel;
+            if (isNewDate) {
+                html += `<div class="chat-date-divider">${escapeHtml(dateLabel)}</div>`;
+                lastDateLabel = dateLabel;
+                lastSenderId = null;
+            }
+            const isGrouped = !isNewDate && m.senderId === lastSenderId;
+            html += buildChatMessageHtml(m, isGrouped);
+            lastSenderId = m.senderId;
+        });
+
+        html += "</div>";
+        dom.chatMessagesContainer.innerHTML = html;
         dom.chatMessagesContainer.scrollTop = dom.chatMessagesContainer.scrollHeight;
     }
 
@@ -929,6 +1003,19 @@
         state.typingClearTimer = setTimeout(() => {
             dom.chatTypingIndicator.textContent = "";
         }, 3000);
+    }
+
+    function handleGroupDeletedEvent(payload) {
+        if (!payload || payload.groupId == null) return;
+        const gid = Number(payload.groupId);
+        state.groups = state.groups.filter((g) => g.id !== gid);
+        delete state.groupUnreadCounts[gid];
+        renderSidebarGroups();
+
+        if (state.viewMode === "chat" && state.activeGroupId === gid) {
+            showActionToast(`Nhóm "${payload.groupName || "#" + gid}" đã bị giải tán.`);
+            loadFolder("inbox", false);
+        }
     }
 
     global.simulateNewEmail = function (customPayload) {
@@ -1259,6 +1346,55 @@
             }
         });
 
+        // Delete Group (Owner / ADMIN) & Leave Group (Member)
+        dom.deleteGroupBtn.addEventListener("click", async () => {
+            if (state.activeGroupId == null) return;
+            const group = state.groups.find((g) => g.id === state.activeGroupId);
+            const name = group ? group.name : `#${state.activeGroupId}`;
+            if (!window.confirm(`Bạn chắc chắn muốn xóa vĩnh viễn nhóm "${name}" và toàn bộ tin nhắn trong nhóm?`)) {
+                return;
+            }
+            dom.deleteGroupBtn.disabled = true;
+            try {
+                const res = await window.WebmailAPI.deleteGroup(state.activeGroupId);
+                if (res && res.status === "success") {
+                    showActionToast(res.message || "Đã xóa nhóm chat.");
+                    const deletedId = state.activeGroupId;
+                    state.groups = state.groups.filter((g) => g.id !== deletedId);
+                    renderSidebarGroups();
+                    loadFolder("inbox", false);
+                }
+            } catch (err) {
+                showActionToast(err.message || "Không thể xóa nhóm.");
+            } finally {
+                dom.deleteGroupBtn.disabled = false;
+            }
+        });
+
+        dom.leaveGroupBtn.addEventListener("click", async () => {
+            if (state.activeGroupId == null) return;
+            const group = state.groups.find((g) => g.id === state.activeGroupId);
+            const name = group ? group.name : `#${state.activeGroupId}`;
+            if (!window.confirm(`Bạn có chắc muốn rời khỏi nhóm "${name}"?`)) {
+                return;
+            }
+            dom.leaveGroupBtn.disabled = true;
+            try {
+                const res = await window.WebmailAPI.leaveGroup(state.activeGroupId);
+                if (res && res.status === "success") {
+                    showActionToast(res.message || "Đã rời khỏi nhóm chat.");
+                    const leftId = state.activeGroupId;
+                    state.groups = state.groups.filter((g) => g.id !== leftId);
+                    renderSidebarGroups();
+                    loadFolder("inbox", false);
+                }
+            } catch (err) {
+                showActionToast(err.message || "Không thể rời nhóm.");
+            } finally {
+                dom.leaveGroupBtn.disabled = false;
+            }
+        });
+
         // Group Chat Form
         dom.chatFileBtn.addEventListener("click", () => dom.chatFileInput.click());
         dom.chatFileInput.addEventListener("change", (e) => {
@@ -1483,6 +1619,7 @@
             onNewEmail: handleNewEmailNotification,
             onGroupMessage: handleGroupMessageEvent,
             onGroupTyping: handleGroupTypingEvent,
+            onGroupDeleted: handleGroupDeletedEvent,
             onStatusChange: updateWsStatusUI
         });
         global.webmailSocket = wsClient;

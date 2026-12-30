@@ -377,6 +377,20 @@
             return `${API_BASE}/group-attachment?id=${encodeURIComponent(messageId)}${forceDownload ? "&download=1" : ""}`;
         },
 
+        async deleteGroup(groupId) {
+            if (USE_MOCK) {
+                return { status: "success", message: "Đã xóa nhóm chat." };
+            }
+            return requestJson(`/groups?id=${encodeURIComponent(groupId)}`, { method: "DELETE" });
+        },
+
+        async leaveGroup(groupId) {
+            if (USE_MOCK) {
+                return { status: "success", message: "Đã rời khỏi nhóm chat." };
+            }
+            return requestJson(`/group-members?groupId=${encodeURIComponent(groupId)}`, { method: "DELETE" });
+        },
+
         /**
          * 4. Cập nhật trạng thái thư: POST /api/read
          * action: "read" | "star" | "delete"

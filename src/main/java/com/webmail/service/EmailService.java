@@ -234,6 +234,57 @@ public class EmailService {
         return groupDAO.findGroupMessageByIdForUser(messageId, userId);
     }
 
+    public void deleteGroup(User actor, int groupId) {
+        if (actor == null) {
+            throw new SecurityException("Vui lòng đăng nhập.");
+        }
+        NotificationGroup group = groupDAO.findGroupById(groupId);
+        if (group == null) {
+            throw new IllegalArgumentException("Nhóm không tồn tại hoặc đã bị xóa.");
+        }
+        if ("General".equalsIgnoreCase(group.getName())) {
+            throw new IllegalArgumentException("Không thể xóa kênh mặc định General của hệ thống.");
+        }
+        boolean isOwner = group.getCreatedBy() == actor.getId();
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(actor.getRole());
+        if (!isOwner && !isAdmin) {
+            throw new SecurityException("403 Forbidden: Chỉ Nhóm trưởng hoặc ADMIN mới có quyền xóa nhóm này.");
+        }
+
+        List<Integer> memberIds = groupDAO.getGroupMemberIds(groupId);
+        boolean deleted = groupDAO.deleteGroup(groupId);
+        if (!deleted) {
+            throw new IllegalStateException("Không thể xóa nhóm. Vui lòng thử lại.");
+        }
+
+        Map<String, Object> wsPayload = new LinkedHashMap<>();
+        wsPayload.put("type", "GROUP_DELETED");
+        wsPayload.put("groupId", groupId);
+        wsPayload.put("groupName", group.getName());
+        wsPayload.put("deletedBy", actor.getFullName());
+        WebSocketSessionManager.getInstance().sendToUsers(memberIds, JsonUtil.toJson(wsPayload));
+    }
+
+    public void leaveGroup(User actor, int groupId) {
+        if (actor == null) {
+            throw new SecurityException("Vui lòng đăng nhập.");
+        }
+        NotificationGroup group = groupDAO.findGroupById(groupId);
+        if (group == null) {
+            throw new IllegalArgumentException("Nhóm không tồn tại.");
+        }
+        if ("General".equalsIgnoreCase(group.getName())) {
+            throw new IllegalArgumentException("Không thể rời khỏi kênh chung General.");
+        }
+        if (group.getCreatedBy() == actor.getId()) {
+            throw new IllegalArgumentException("Bạn là Nhóm trưởng. Hãy chọn 'Xóa nhóm' nếu muốn giải tán nhóm này.");
+        }
+        boolean removed = groupDAO.removeMember(groupId, actor.getId());
+        if (!removed) {
+            throw new IllegalArgumentException("Bạn không phải thành viên của nhóm này.");
+        }
+    }
+
     private EmailNotificationDTO buildNotification(int emailId, User sender, String subject, String body) {
         String compact = body.replaceAll("\\s+", " ").trim();
         String preview = compact.length() > 120 ? compact.substring(0, 120) + "..." : compact;
